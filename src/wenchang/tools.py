@@ -155,7 +155,9 @@ def _observed(
             result: dict[str, object] = {}
             if error is None:
                 try:
-                    result = render_result(cast(MemoryFile | ListPage | MemoryIndex | None, value))
+                    result = render_result(
+                        cast(MemoryFile | FileEntry | ListPage | MemoryIndex | None, value)
+                    )
                 except Exception as exc:
                     render_failure = exc
             failure = error if error is not None else render_failure
@@ -313,7 +315,7 @@ class MemoryTools:
         description: str,
         aliases: Sequence[str],
         expected_version: VersionToken | None,
-    ) -> MemoryFile:
+    ) -> FileEntry:
         """Create a memory file or replace one whole.
 
         Pass `expected_version=None` to create a file, or the version you read to replace one.
@@ -333,9 +335,10 @@ class MemoryTools:
         if expected_version is not None:
             expected_version = VersionToken(_exact("expected_version", expected_version))
         metadata = FileMetadata(description, alias_tuple, frozenset(), _UNSET_TIMESTAMP)
-        return self._client.write_file(
+        written = self._client.write_file(
             path, content, metadata, expected_version, source=self._source
         )
+        return _entry(written)
 
     @_observed
     def append_line(
@@ -347,7 +350,7 @@ class MemoryTools:
         expected_version: VersionToken,
         aliases: Sequence[str] | None = None,
         description: str | None = None,
-    ) -> MemoryFile:
+    ) -> FileEntry:
         """Add one fact line to the end of an existing memory file.
 
         `line` is a single fact line with a leading bracketed label (`[stated]`, `[observed]`,
@@ -372,7 +375,7 @@ class MemoryTools:
         alias_tuple = None if aliases is None else _aliases(aliases)
         if description is not None:
             description = _description(description)
-        return self._client.append_line(
+        appended = self._client.append_line(
             path,
             line,
             expected_version,
@@ -380,6 +383,7 @@ class MemoryTools:
             aliases=alias_tuple,
             description=description,
         )
+        return _entry(appended)
 
     @_observed
     def replace_fact(
@@ -392,7 +396,7 @@ class MemoryTools:
         expected_version: VersionToken,
         aliases: Sequence[str] | None = None,
         description: str | None = None,
-    ) -> MemoryFile:
+    ) -> FileEntry:
         """Change one fact in a memory file by quoting the text to replace.
 
         `old_string` must match the content exactly once; otherwise the error carries the current
@@ -414,7 +418,7 @@ class MemoryTools:
         alias_tuple = None if aliases is None else _aliases(aliases)
         if description is not None:
             description = _description(description)
-        return self._client.replace_fact(
+        replaced = self._client.replace_fact(
             path,
             old_string,
             new_string,
@@ -423,6 +427,7 @@ class MemoryTools:
             aliases=alias_tuple,
             description=description,
         )
+        return _entry(replaced)
 
     @_observed
     def delete_file(self, scope: str, area: str, name: str, expected_version: VersionToken) -> None:
@@ -480,6 +485,11 @@ class MemoryTools:
         if area is not None:
             _check_area_slug(area)
         return prefix
+
+
+def _entry(file: MemoryFile) -> FileEntry:
+    """Return the file's path, metadata, and version as a fresh FileEntry, dropping content."""
+    return FileEntry(path=file.path, metadata=file.metadata, version=file.version)
 
 
 def _type_name(t: type) -> str:
@@ -642,7 +652,9 @@ def bind_tools(
     )
 
 
-def render_result(value: MemoryFile | ListPage | MemoryIndex | None) -> dict[str, object]:
+def render_result(
+    value: MemoryFile | FileEntry | ListPage | MemoryIndex | None,
+) -> dict[str, object]:
     """Render a tool's return value as a JSON-safe dict for the agent."""
     if value is None:
         return {"ok": True}
@@ -650,6 +662,8 @@ def render_result(value: MemoryFile | ListPage | MemoryIndex | None) -> dict[str
     if issubclass(kind, MemoryFile):
         file = cast(MemoryFile, value)
         return _file_fields(file, content=file.content)
+    if issubclass(kind, FileEntry):
+        return _file_fields(cast(FileEntry, value))
     if issubclass(kind, ListPage):
         page = cast(ListPage, value)
         out: dict[str, object] = {

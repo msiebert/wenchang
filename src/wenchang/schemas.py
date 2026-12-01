@@ -23,7 +23,7 @@ from dataclasses import dataclass
 from types import MappingProxyType
 from typing import Final, cast
 
-from wenchang.core import ListPage, MemoryFile, MemoryIndex
+from wenchang.core import FileEntry, ListPage, MemoryFile, MemoryIndex
 from wenchang.errors import ErrorCategory, NotFoundReason, RestrictionReason, TransientReason
 from wenchang.tools import TOOL_NAMES, MemoryTools, tool_descriptions
 
@@ -47,7 +47,7 @@ _ENTRY_FIELDS: Final[dict[str, object]] = {
     "last_updated": _TIMESTAMP,
 }
 
-# A file as rendered in entries: every field but content.
+# A file as rendered without content: list and index entries and write results.
 _ENTRY: Final[dict[str, object]] = {
     "type": "object",
     "properties": _ENTRY_FIELDS,
@@ -149,6 +149,7 @@ _OUTPUTS: Final[Mapping[object, dict[str, object]]] = MappingProxyType(
     {
         MemoryIndex: _INDEX,
         MemoryFile: _FILE,
+        FileEntry: _ENTRY,
         ListPage: _PAGE,
         type(None): _OK,
     }

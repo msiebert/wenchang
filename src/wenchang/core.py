@@ -183,7 +183,10 @@ class MemoryFile:
 
 @dataclass(frozen=True)
 class FileEntry:
-    """One file's path, metadata, and version, as returned by list_prefix."""
+    """One file's path, metadata, and version, without content.
+
+    Index entries, list_prefix entries, and write results are FileEntry values.
+    """
 
     path: str
     metadata: FileMetadata

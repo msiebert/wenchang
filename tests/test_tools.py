@@ -40,6 +40,7 @@ from wenchang.errors import (
 )
 from wenchang.file_format import FileMetadata, MetadataFormatError
 from wenchang.identity import Identity, ResolutionFailure, SandboxResolver, ScopeGrant
+from wenchang.observer import ToolCallRecord
 from wenchang.scope import ScopePolicy
 from wenchang.tools import MemoryTools, bind_tools
 from wenchang.transport import TransportClient
@@ -1463,17 +1464,49 @@ def test_check_write_precedes_argument_validation(harness: _Harness, tool: str) 
 @pytest.mark.parametrize("tool", MUTATING_TOOLS)
 def test_mutating_tool_forwards_exact_call(harness: _Harness, tool: str) -> None:
     """Each mutating tool forwards one call with the built path, its
-    arguments, and source, and returns the client's result (AIE-1044, US3.1).
+    arguments, and source; the write tools return a fresh content-free
+    FileEntry and delete_file returns None (AIE-1044, US3.1; AIE-1446, US1.6, US1.9).
     """
     preset = None if tool == "delete_file" else _file()
     harness.client.returns[tool] = preset
 
     result = _call(harness, tool)
 
-    assert result is preset
+    if preset is None:
+        assert result is None
+    else:
+        assert type(result) is FileEntry
+        assert result == FileEntry(preset.path, preset.metadata, preset.version)
+        assert result is not preset
+        assert not hasattr(result, "content")
     calls = harness.client_calls()
     assert [call[0] for call in calls] == [tool]
     assert _bound(calls[0]) == _expected(tool, "user/u-1/notes/a.md", _base(tool))
+
+
+@pytest.mark.parametrize("tool", ("write_file", "append_line", "replace_fact"))
+def test_write_tool_off_contract_client_result_is_internal_error(
+    harness: _Harness, tool: str
+) -> None:
+    """A client whose write returns a non-file object makes the tool raise; the
+    error renders as a generic internal error and an on_call observer records
+    it with is_error true (AIE-1446, US1.10).
+    """
+    harness.client.returns[tool] = object()
+    records: list[ToolCallRecord] = []
+    observed = MemoryTools(harness.client, IDENTITY, POLICY, source=SOURCE, on_call=records.append)
+    method: Callable[..., object] = getattr(observed, tool)
+
+    with pytest.raises(Exception) as excinfo:
+        method(**_base(tool))
+
+    rendered = wenchang.tools.render_error(excinfo.value)
+    assert rendered["category"] == "internal"
+    assert rendered["message"] == "internal error"
+    assert len(records) == 1
+    assert records[0].tool == tool
+    assert records[0].is_error is True
+    assert dict(records[0].result) == rendered
 
 
 def test_write_file_metadata_uses_placeholder_and_tuple_aliases(harness: _Harness) -> None:
@@ -1547,6 +1580,44 @@ def test_client_errors_propagate_from_mutating_tools(
         _call(harness, tool)
 
     assert excinfo.value is error
+
+
+@pytest.mark.parametrize("tool", ("write_file", "append_line", "replace_fact"))
+def test_write_tool_version_conflict_still_renders_content_and_version(
+    harness: _Harness, tool: str
+) -> None:
+    """A version conflict from a write tool still renders the current content
+    and version (AIE-1446, US2.1).
+    """
+    harness.client.raises[tool] = VersionConflictError(
+        "user/u-1/notes/a.md", "current body", VersionToken("v9")
+    )
+
+    with pytest.raises(VersionConflictError) as excinfo:
+        _call(harness, tool)
+
+    rendered = wenchang.tools.render_error(excinfo.value)
+    assert rendered["content"] == "current body"
+    assert rendered["version"] == "v9"
+
+
+def test_replace_fact_match_error_still_renders_content_version_and_count(
+    harness: _Harness,
+) -> None:
+    """A replace_fact match failure still renders content, version, and
+    match_count (AIE-1446, US2.2).
+    """
+    harness.client.raises["replace_fact"] = ReplaceFactMatchError(
+        "user/u-1/notes/a.md", "current body", VersionToken("v9"), 2
+    )
+
+    with pytest.raises(ReplaceFactMatchError) as excinfo:
+        _call(harness, "replace_fact")
+
+    rendered = wenchang.tools.render_error(excinfo.value)
+    assert rendered["content"] == "current body"
+    assert rendered["version"] == "v9"
+    assert rendered["match_count"] == 2
 
 
 def test_write_file_none_version_creates(harness: _Harness) -> None:
@@ -1956,14 +2027,17 @@ def test_fact_tool_forwards_aliases_tuple_and_description_as_keywords(
 ) -> None:
     """The client gets the path and the tool's arguments positionally and
     source, aliases as an exact tuple, and description as keywords; the tool
-    returns the client's object (AIE-1151, US4.1, US4.3).
+    returns a fresh FileEntry built from the client's file (AIE-1151, US4.1, US4.3;
+    AIE-1446, US1.9).
     """
     preset = _file()
     harness.client.returns[tool] = preset
 
     result = _call(harness, tool, aliases=["x", "y"], description="d")
 
-    assert result is preset
+    assert type(result) is FileEntry
+    assert result == FileEntry(preset.path, preset.metadata, preset.version)
+    assert result is not preset
     name, args, kwargs = _only_client_call(harness)
     assert name == tool
     assert args == FACT_POSITIONAL[tool]

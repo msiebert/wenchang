@@ -6,6 +6,18 @@ the policy in [docs/releasing.md](docs/releasing.md).
 
 ## [Unreleased]
 
+### Changed
+
+- **Breaking:** successful `write_file`, `append_line`, and `replace_fact`
+  results no longer carry `content`. They return the file's `scope`, `area`,
+  `name`, `version`, `description`, `aliases`, `sources`, and `last_updated`
+  (the same shape as an index entry); `MemoryTools` returns `FileEntry` for
+  them and the output schemas from `tool_schemas()` change accordingly.
+  Adopters that read `content` from a write result must call `read_file`
+  instead. `read_file` is unchanged, and error results (version conflicts,
+  `replace_fact` match errors) still carry the current `content`. This is a
+  breaking change, so the next release is 0.3.0.
+
 ## [0.2.0] - 2026-11-14
 
 ### Added

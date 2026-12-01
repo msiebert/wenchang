@@ -45,7 +45,6 @@ User-scope writes need no ask, so it files the fact right away. `expected_versio
   "scope": "user",
   "area": "preferences",
   "name": "prose-style",
-  "content": "- [stated] Writes in close third person, past tense.\n",
   "version": "1",
   "description": "Prose style preferences",
   "aliases": ["narration", "voice"],
@@ -98,7 +97,7 @@ The description is relevant to drafting prose, so the agent opens the file.
 ```json
 // read_file
 { "scope": "user", "area": "preferences", "name": "prose-style" }
-// result: the same file object as the write result above, content included
+// result: the same fields as the write result above, plus content
 ```
 
 > **Agent** (illustrative): Here is an opening for chapter 4, in close third person and past tense, as before.
@@ -179,7 +178,6 @@ The agent retries with version `"2"` and does not bother the user. Diya's line i
   "scope": "project",
   "area": "timeline",
   "name": "main-timeline",
-  "content": "- [stated] Lin Qiao sits the provincial examination in the autumn of year 1.\n- [stated] The Yunmen flood happens the night before the results.\n- [stated] Han Zhou is posted to the northern garrison in the winter of year 2.\n- [stated] Lin Qiao leaves the capital in the spring of year 3.\n",
   "version": "3",
   "description": "Order of events in the novel",
   "aliases": ["chronology", "timeline"],
@@ -240,7 +238,6 @@ After `get_memory_index()` shows the file at version `"1"`, the agent calls `rep
   "scope": "project",
   "area": "characters",
   "name": "lin-qiao",
-  "content": "- [stated] Has grey eyes.\n- [stated] Is 24 at the start of the novel.\n- [stated] Grew up in Yunmen, a river town.\n",
   "version": "2",
   "description": "Lin Qiao, the protagonist",
   "aliases": ["Qiao"],
@@ -338,7 +335,6 @@ The prompt says removal is total. One of Han Zhou's facts exists only because of
   "scope": "project",
   "area": "characters",
   "name": "han-zhou",
-  "content": "- [stated] Is Lin Qiao's rival at the examination.\n",
   "version": "3",
   "description": "Han Zhou, Lin Qiao's rival",
   "aliases": ["Han"],
@@ -445,7 +441,6 @@ Only Kuixing, the editor-in-chief, could change press-wide rules. The exception 
   "scope": "project",
   "area": "style",
   "name": "dialogue",
-  "content": "- [stated] Dialogue uses single quotation marks in this manuscript, an exception to house style.\n",
   "version": "2",
   "description": "Dialogue punctuation for this book",
   "aliases": ["quotation marks", "quotes"],

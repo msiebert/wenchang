@@ -742,8 +742,9 @@ def _alice(client: InProcessClient) -> MemoryTools:
 
 
 def test_write_then_read_round_trip() -> None:
-    """write_file and read_file results equal render_result of a direct read,
-    as structured content and as JSON text (AIE-1060, US5.1).
+    """The write result is the read_file render minus content; the read result
+    equals render_result of a direct read; both as structured content and as
+    JSON text (AIE-1060, US5.1; AIE-1446, US1.7).
     """
     transport = _client()
     server = _server(client=transport)
@@ -755,11 +756,98 @@ def test_write_then_read_round_trip() -> None:
 
     written, read = _with_client(server, body)
     direct = render_result(_alice(transport).read_file("user", "notes", "today"))
+    without_content = {k: v for k, v in direct.items() if k != "content"}
 
-    for result in (written, read):
+    assert written.is_error is False
+    assert "content" not in _payload(written)
+    assert written.structured_content == without_content
+    assert json.loads(_text(written)) == without_content
+    assert read.is_error is False
+    assert read.structured_content == direct
+    assert json.loads(_text(read)) == direct
+
+
+def test_write_tools_have_no_content_in_text_or_structured_content() -> None:
+    """write_file, append_line, and replace_fact successes carry no content key in
+    structured content or the text block, and the two are equal as JSON
+    (AIE-1446, US1.7).
+    """
+
+    async def body(client: Client) -> list[CallToolResult]:
+        written = await _call(client, "write_file", "alice", **_write_args())
+        appended = await _call(
+            client,
+            "append_line",
+            "alice",
+            **FILE,
+            line="- [stated] More",
+            expected_version=_payload(written)["version"],
+        )
+        replaced = await _call(
+            client,
+            "replace_fact",
+            "alice",
+            **FILE,
+            old_string="Prefers tea",
+            new_string="Prefers green tea",
+            expected_version=_payload(appended)["version"],
+        )
+        return [written, appended, replaced]
+
+    for result in _with_client(_server(), body):
         assert result.is_error is False
-        assert result.structured_content == direct
-        assert json.loads(_text(result)) == direct
+        payload = _payload(result)
+        assert "content" not in payload
+        assert set(payload) == {
+            "scope",
+            "area",
+            "name",
+            "version",
+            "description",
+            "aliases",
+            "sources",
+            "last_updated",
+        }
+        assert "content" not in json.loads(_text(result))
+        assert json.loads(_text(result)) == payload
+
+
+def test_write_records_through_notify_observer_have_no_content() -> None:
+    """The MCP on_call record for a successful write_file, append_line, and
+    replace_fact has a content-free result equal to structured_content
+    (AIE-1446, US1.8).
+    """
+    records: list[ToolCallRecord] = []
+    server = _server(on_call=records.append)
+
+    async def body(client: Client) -> list[CallToolResult]:
+        written = await _call(client, "write_file", "alice", **_write_args())
+        appended = await _call(
+            client,
+            "append_line",
+            "alice",
+            **FILE,
+            line="- [stated] More",
+            expected_version=_payload(written)["version"],
+        )
+        replaced = await _call(
+            client,
+            "replace_fact",
+            "alice",
+            **FILE,
+            old_string="Prefers tea",
+            new_string="Prefers green tea",
+            expected_version=_payload(appended)["version"],
+        )
+        return [written, appended, replaced]
+
+    results = _with_client(server, body)
+
+    assert [r.tool for r in records] == ["write_file", "append_line", "replace_fact"]
+    for record, result in zip(records, results, strict=True):
+        assert record.is_error is False
+        assert "content" not in record.result
+        assert dict(record.result) == result.structured_content
 
 
 def test_successful_results_have_no_path_or_prefix_keys() -> None:
