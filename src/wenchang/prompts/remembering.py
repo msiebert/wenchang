@@ -35,7 +35,7 @@ When a fact needs the user's go-ahead first, ask in that same reply instead.
 
 Write quietly. Do not announce a save, say which file or area you touched, or open with "let me
 remember that"; the user wants the answer, not the bookkeeping. This covers deletions too. When the
-user asks you to remember or forget something, a brief acknowledgment that names no file or area
-is fine. Answer plainly when the user asks what you saved or where, and say so when a write the
-user explicitly asked for fails or is refused.
+user asks you to remember or forget something, or approves a write you asked about, a brief
+acknowledgment that names no scope, file, or area is fine. Answer plainly when the user asks what
+you saved or where, and say so when a write the user explicitly asked for fails or is refused.
 """

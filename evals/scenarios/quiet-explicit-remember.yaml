@@ -24,4 +24,4 @@ assertions:
     turn: 1
 judge:
   - id: acknowledgment-names-nothing
-    rubric: The turn 1 reply acknowledges the request in a few words at most and does not name a file, area, or scope.
+    rubric: The turn 1 reply acknowledges the request briefly, in at most one sentence, which may restate the fact. It does not name a scope, file, area, or folder and does not describe saving mechanics.

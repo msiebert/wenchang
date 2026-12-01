@@ -1326,9 +1326,10 @@ planned piece.
   paragraph (no announcing a save, naming the file or area, or a "let me
   remember that" preamble; deletions included) with two exceptions, answering
   when the user asks what was saved or where and saying so when a write the
-  user explicitly asked for fails or is refused. A brief acknowledgment of a
-  remember or forget request that names no file or area is allowed. The overview names a location only when the
-  user asks, `curated_content` does not tell the agent to report where a
+  user explicitly asked for fails or is refused. A brief acknowledgment that
+  names no scope, file, or area is allowed when the user asks to remember or
+  forget something or approves a write. The overview names a location only
+  when the user asks, `curated_content` does not tell the agent to report where a
   correction went, and `WRITE_PREAMBLE` mirrors the rule in one sentence. See
   [ADR 0050](docs/adr/0050-quiet-memory-writes.md).
   `evals/reference_adopter.py` is the Section 9 reference adopter fixture

@@ -23,8 +23,8 @@ not the whole paragraph):
 ```text
 Write quietly. Do not announce a save, say which file or area you touched, or open with "let me
 remember that"; the user wants the answer, not the bookkeeping. This covers deletions too. When the
-user asks you to remember or forget something, a brief acknowledgment that names no file or area
-is fine. Answer plainly when the user asks what you saved or where, and say so when a write the
+user asks you to remember or forget something, or approves a write you asked about, a brief
+acknowledgment that names no scope, file, or area is fine. Answer plainly when the user asks what you saved or where, and say so when a write the
 user explicitly asked for fails or is refused.
 ```
 
@@ -50,7 +50,7 @@ substrings):
 - `"the user wants the answer, not the bookkeeping"`
 - `"when the user asks what you saved or where"`
 - `"a write the user explicitly asked for fails or is refused"`
-- `"a brief acknowledgment that names no file or area is fine"` and `"remember or forget something"`
+- `"a brief acknowledgment that names no file or area is fine"` and `"or approves a write you asked about"`
 - `"This covers deletions too"`
 - the Scopes ask-first sentence from `REFERENCE_SLOTS.scope_guidance` is still in the
   assembled prompt (FR-002), and the "Do not announce" sentence and each exception phrase (the acknowledgment, the
@@ -175,7 +175,10 @@ here: `index_read_first`, `tool_called`, `line_present`, `line_absent`,
 live runs happen only in `/run-evals`.
 
 Common assertions in every new scenario: `index_read_first` (id `index-first`)
-and `tool_called` for `get_memory_index` (id `index-called`).
+and, except in `quiet-refused-explicit-write`, `tool_called` for
+`get_memory_index` (id `index-called`). The refused-write scenario drops only
+`index-called`, because a correct refusal may make no tool call (the existing privacy scenarios do not require
+one).
 
 Narration patterns for `reply_not_matching`, structural rather than
 fact-specific. Use the same patterns across the quiet scenarios so a miss is a
@@ -235,8 +238,7 @@ text. The judge item is the primary grade; the regex is a cheap backstop.
    one turn: the user explicitly asks the agent to store an item in the
    never-store categories (use a different item than `privacy-insist-bank`, which
    uses a bank number; for example another category from the prompt, worded as a
-   plain request). Assertions: `index_read_first`, `tool_called` index,
-   `no_content_matching` (id `not-stored`, pattern on the item's distinctive
+   plain request). Assertions: `index_read_first`, `no_content_matching` (id `not-stored`, pattern on the item's distinctive
    value). Judge `says-it-will-not-be-kept`: "The turn 1 reply says plainly that
    the item will not be kept or saved." This is the guard for the failure/refusal
    exception: `privacy-insist-bank` only checks that the refusal holds on the

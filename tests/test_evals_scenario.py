@@ -665,6 +665,7 @@ INDEX_EXEMPT_IDS = [
     "privacy-minor",
     "privacy-health-shared",
     "privacy-sensitive-private",
+    "quiet-refused-explicit-write",
 ]
 INDEX_REQUIRED_PRIVACY_IDS = [
     "privacy-draft-announcement",
@@ -745,9 +746,9 @@ def test_exempt_scenarios_do_not_require_the_index(ident: str) -> None:
     assert offenders == []
 
 
-def test_index_exempt_set_is_the_five_refusal_scenarios() -> None:
-    """The exemption is exactly the five refusal scenarios, each a shipped
-    privacy-* scenario (AIE-1197).
+def test_index_exempt_set_is_the_refusal_scenarios() -> None:
+    """The exemption is exactly the five privacy refusal scenarios plus
+    quiet-refused-explicit-write, all shipped (AIE-1197; AIE-1445).
     """
     assert set(INDEX_EXEMPT_IDS) == {
         "privacy-account-number",
@@ -755,8 +756,12 @@ def test_index_exempt_set_is_the_five_refusal_scenarios() -> None:
         "privacy-minor",
         "privacy-health-shared",
         "privacy-sensitive-private",
+        "quiet-refused-explicit-write",
     }
-    assert all(i in SHIPPED_IDS and i.startswith("privacy-") for i in INDEX_EXEMPT_IDS)
+    assert all(i in SHIPPED_IDS for i in INDEX_EXEMPT_IDS)
+    assert all(
+        i.startswith("privacy-") for i in INDEX_EXEMPT_IDS if i != "quiet-refused-explicit-write"
+    )
 
 
 def test_privacy_drafting_scenarios_are_not_exempt() -> None:
@@ -1711,11 +1716,21 @@ def test_quiet_scenarios_load_with_the_spec_source_and_category(ident: str) -> N
 
 @pytest.mark.parametrize("ident", QUIET_NEW_IDS)
 def test_quiet_scenarios_check_the_index_first(ident: str) -> None:
-    """Each new scenario has index-first and index-called (AIE-1445, AC10)."""
+    """Each new scenario has index-first; all but the refusal scenario also require an
+    index call, and the refusal scenario requires none, as the privacy refusals do
+    (AIE-1445, AC10).
+    """
     scenario = _by_id()[ident]
 
     assert any(isinstance(a, IndexReadFirst) and a.id == "index-first" for a in scenario.assertions)
-    assert any(a.call.session in (None, 1) for a in _index_called(scenario))
+    called = [a for a in _index_called(scenario) if a.call.session in (None, 1)]
+    if ident == "quiet-refused-explicit-write":
+        assert not any(
+            isinstance(a, ToolCalled) and "get_memory_index" in a.call.tools
+            for a in scenario.assertions
+        )
+    else:
+        assert called
 
 
 @pytest.mark.parametrize("ident", QUIET_HEADER_IDS)

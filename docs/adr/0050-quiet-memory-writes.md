@@ -33,8 +33,9 @@ replaced the earlier form quoted in ADR 0033). Nothing said to write silently.
      says so. `privacy.py` is aligned with this: "Continue the task without it. If
      the user asked you to keep it, tell them it will not be kept; otherwise you
      may."
-   - A brief acknowledgment of an explicit "remember X" or "forget X" request
-     that names no file or area is allowed. Echoing the user's own words is not narration.
+   - A brief acknowledgment that names no scope, file, or area is allowed when
+     the user asks the agent to remember or forget something, or approves a
+     write the agent asked about. Echoing the user's own words is not narration.
 3. **Where it lives.** A final paragraph in `remembering.BODY`, after "do not
    offer to save it later". Not a new prompt section (that would change the
    pinned `SECTION_ORDER` and eleven headings) and not `write_mechanics`, which

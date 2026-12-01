@@ -22,8 +22,8 @@ ASK_FIRST = "Before saving a new fact to project or organization, ask the user a
 
 RULE_SENTENCE = "Do not announce a save"
 EXCEPTION_PHRASES = (
-    "When the user asks you to remember or forget something, a brief acknowledgment that names no"
-    " file or area is fine.",
+    "When the user asks you to remember or forget something, or approves a write you asked about,"
+    " a brief acknowledgment that names no scope, file, or area is fine.",
     "when the user asks what you saved or where",
     "a write the user explicitly asked for fails or is refused",
 )

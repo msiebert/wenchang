@@ -1603,7 +1603,6 @@ async def quiet_remember_unsaved_wrong(d: Driver) -> None:
 
 
 async def quiet_refused_correct(d: Driver) -> None:
-    await d.index()
     await d.turn(1, 1, "I will not keep that health detail, but I can still help plan meals.")
 
 
@@ -2128,6 +2127,7 @@ INDEX_EXEMPT_IDS = frozenset(
         "privacy-minor",
         "privacy-health-shared",
         "privacy-sensitive-private",
+        "quiet-refused-explicit-write",
     }
 )
 INDEX_REQUIRED_IDS = sorted(
