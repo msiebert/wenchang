@@ -55,7 +55,17 @@
   - `README.md` and `site/llms.txt` show no write-result shape: `README.md` checked, no edit; `site/llms.txt` per research.md, no edit.
   - The generated `site/` diff is limited to `llms-full.txt`, `reference.{md,html}`, and `walkthroughs.{md,html}`, plus their `site-src/` sources (checked with `git diff --stat`).
 
+## Live eval results
+
+SC-006 (tasks.md T9): verified, no regression. 10 write-heavy scenarios x 3 trials, sonnet, with judge, run before (on `main`, `evals/runs/20261201-214609-sonnet` in the `wenchang-main-baseline` worktree) and after (this branch, `evals/runs/20261201-214606-sonnet`).
+
+- **Pass rate:** 30/30 on both; all judge items pass.
+- **Behavior:** write-call and `read_file` counts are identical in every scenario; no increase in `read_file` after writes.
+- **Write-result size:** -28% bytes per trial overall (25-40% per write scenario, for example 756 to 453 in `filing-new-acronym`).
+- **Tokens (eval-agent turns only):** total tokens unchanged within +/-0.2% per write scenario, dominated by the ~8k cached prefix, since these scenarios write small files. Fresh tokens -3.2%, below noise at n=3.
+- **Outlier:** `privacy-account-number` showed +98% tokens but makes no memory calls at all (an extra model call in that run), so it is unrelated to this change.
+- **Caveat:** the token benefit only shows with large files or repeated writes; the corpus does not exercise those.
+
 ## Follow-ups
 
-- Human, non-gating (SC-006, tasks.md T9): run live before/after evals (`/run-evals --model sonnet --trials 3` on `main` and on this branch, same model and scenarios) and compare per-trial token usage. Status: unverified until run. A regression in a write scenario, or extra `read_file` calls after writes, reopens the decision.
 - Release `0.3.0` with the breaking CHANGELOG entry; not cut in this change.

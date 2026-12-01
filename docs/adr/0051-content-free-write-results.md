@@ -61,7 +61,6 @@ found nothing that depends on a write result's `content`:
 ## Consequences
 
 - Each successful write costs a small fixed-size result instead of the file.
-  The saving is unmeasured until the live eval and token comparison are run.
 - The result still shows the merged `aliases` and the new `last_updated`,
   the useful part of the old echo for `append_line` and `replace_fact`.
 - **Trade-off.** `replace_fact` re-applies against a newer version when the
@@ -77,10 +76,14 @@ found nothing that depends on a write result's `content`:
   Under `docs/releasing.md` this is a minor bump at `0.x`, so the next
   release is `0.3.0`; no release is cut with this change. The CHANGELOG
   entry is marked breaking.
-- Agent behavior is unobserved: models might have used the echo to skip a
-  `read_file`. No scenario asserts it. A live before/after eval run and token
-  comparison are a non-gating human follow-up; a regression there would
-  reopen this decision.
+- **Validation.** A live before/after eval run (10 write-heavy scenarios, 3
+  trials each, sonnet, with judge) passed 30/30 on both `main` and this
+  change. Write-call and `read_file` counts were identical in every
+  scenario, with no extra `read_file` after writes, so the agent did not
+  rely on the echo. Write-result bytes fell 28% per trial, but total tokens
+  were unchanged within 0.2% because these scenarios write small files and
+  the ~8k cached prefix dominates; the token benefit appears only with large
+  files or repeated writes.
 
 Rejected:
 
