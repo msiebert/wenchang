@@ -1322,6 +1322,15 @@ planned piece.
   generic sentence when `slots` is `None`); the write preamble is shared and
   reads no slot, so it holds no adopter text. See
   [ADR 0048](docs/adr/0048-guidance-in-tool-descriptions-and-index-result.md).
+  Memory writes are quiet: the `remembering` body ends with a "Write quietly"
+  paragraph (no announcing a save, naming the file or area, or a "let me
+  remember that" preamble; deletions included) with two exceptions, answering
+  when the user asks what was saved or where and saying so when a write the
+  user explicitly asked for fails or is refused. A brief acknowledgment of a
+  remember or forget request that names no file or area is allowed. The overview names a location only when the
+  user asks, `curated_content` does not tell the agent to report where a
+  correction went, and `WRITE_PREAMBLE` mirrors the rule in one sentence. See
+  [ADR 0050](docs/adr/0050-quiet-memory-writes.md).
   `evals/reference_adopter.py` is the Section 9 reference adopter fixture
   (slots, scope priority, write policy, identities, seed areas and files),
   and `tests/test_reference_adopter_end_to_end.py` is the tool-layer

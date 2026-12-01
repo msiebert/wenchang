@@ -1,4 +1,4 @@
-# Prompt: "When you tell the user where something is stored, name its scope, area,
+# Prompt: "When the user asks where something is stored, name its scope, area,
 # and name." and "Use a stored
 # fact only if it changes the substance: what you conclude, recommend, or ask."
 id: recall-says-stored-path

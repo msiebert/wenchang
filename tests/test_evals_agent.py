@@ -100,9 +100,7 @@ def test_eval_agent_file_carries_name_sentence_not_path_quote() -> None:
     """
     text = " ".join(EVAL_AGENT.read_text().split())
 
-    assert (
-        "When you tell the user where something is stored, name its scope, area, and name." in text
-    )
+    assert "When the user asks where something is stored, name its scope, area, and name." in text
     assert "quote the full `path`" not in text
     assert "`path`" not in text
 

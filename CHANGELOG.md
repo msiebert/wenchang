@@ -6,6 +6,18 @@ the policy in [docs/releasing.md](docs/releasing.md).
 
 ## [Unreleased]
 
+### Changed
+
+- The memory prompt now tells the agent to save quietly: no announcing saves
+  or naming files, with a brief acknowledgment of an explicit "remember" or
+  "forget" request allowed. It names the scope, area, and name when the user
+  asks where something is stored, and says so when an asked-for write fails or
+  is refused. When the user explicitly asks to keep sensitive details that the
+  privacy rules refuse, the agent now always tells them it will not be kept.
+  The curated correction no longer says to tell the user where it
+  saved. Adopters see the change in `build_memory_prompt` output and in the
+  `write_file`, `append_line`, and `replace_fact` MCP descriptions.
+
 ## [0.2.0] - 2026-11-14
 
 ### Added

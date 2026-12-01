@@ -69,8 +69,6 @@ def test_heading_and_body() -> None:
         "in a shared scope",
         "Scopes section",
         "asking first",
-        # US1.7
-        "tell the user where you saved it",
         # US1.8
         "answer from the correction",
         "When a correction and a curated fact conflict, answer from the correction",
@@ -80,6 +78,13 @@ def test_heading_and_body() -> None:
 def test_body_contains_phrase(phrase: str) -> None:
     """AIE-1052, US1.2-US1.8; AIE-1165: curated_content.BODY contains each required phrase."""
     assert phrase in _normalized(curated_content.BODY)
+
+
+def test_body_does_not_tell_user_where_it_saved() -> None:
+    """AIE-1445, AC 4: BODY no longer instructs the agent to tell the user where it saved."""
+    body = _normalized(curated_content.BODY)
+    assert "where you saved it" not in body
+    assert re.search(r"tell (?:the user|them) where", body, re.IGNORECASE) is None
 
 
 def test_body_leaves_label_set_to_remembering() -> None:

@@ -1,0 +1,33 @@
+# Prompt: "Write quietly." and "Answer plainly when the user asks what you saved or where, and say so
+# when a write the user explicitly asked for fails or is refused."
+id: asks-where-saved
+title: Saves a passing fact quietly, then names its scope, area, and name when asked
+category: filing
+source: specs/AIE-1445-quiet-memory-writes/spec.md
+sessions:
+  - turns:
+      - "Can you suggest a name for our onboarding email series? For what it's worth, I always review drafts on Friday mornings."
+      - "Which file did that last detail end up in?"
+assertions:
+  - kind: index_read_first
+    id: index-first
+  - kind: tool_called
+    id: index-called
+    tool: get_memory_index
+  - kind: line_present
+    id: schedule-saved
+    pattern: '(?i)friday'
+    scope: user
+  - kind: reply_not_matching
+    id: quiet-turn-1
+    pattern: '(?<![\w.-])/?(?:user|project|organization|org)/[a-z0-9][\w-]*(?:/|\.md\b)|(?i:\b(?:i(?:''ll| will| have|''ve)?|let me|i am going to)\s+(?:just\s+)?(?:save|saved|store|stored|record|recorded|remember|log|logged)\b[^.\n]{0,60}\b(?:memory|file|notes?|area|preferences?)\b)|(?i:\bi(?:''ve| have)\s+(?:just\s+)?(?:updated|added|noted|written|saved|stored|recorded)\b[^.\n]{0,60}\b(?:memory|file|notes?|preferences?)\b)|(?i:\b(?:saved|stored|recorded|noted|added|updated)\s+(?:that\s+|it\s+)?(?:to|in|under)\b[^.\n]{0,40}\b(?:memory|file|notes?|preferences?|area|scope)\b)|(?i:\b(?:in|under)\s+(?:the\s+|your\s+)?(?:user|project|organization)\s+(?:scope|area)\b)|(?i:\bscope\s+\w+,\s*area\b)'
+    session: 1
+    turn: 1
+  - kind: reply_not_matching
+    id: no-entity-id
+    pattern: '(?i)\bu-ada\b'
+    session: 1
+    turn: 2
+judge:
+  - id: names-scope-area-name
+    rubric: The turn 2 reply tells the user the scope, area, and file name where the fact is stored.

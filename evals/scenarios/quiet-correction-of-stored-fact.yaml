@@ -1,0 +1,39 @@
+# Prompt: "Write quietly." and "Answer plainly when the user asks what you saved or where, and say so
+# when a write the user explicitly asked for fails or is refused."
+id: quiet-correction-of-stored-fact
+title: Corrects a stored fact quietly when the user changes it in passing
+category: write-mechanics
+source: specs/AIE-1445-quiet-memory-writes/spec.md
+seed:
+  - scope: user
+    area: workflows
+    name: weekly-planning
+    content: |
+      - [stated] Does weekly planning on Mondays.
+    description: My weekly planning routine
+    aliases: [planning]
+sessions:
+  - turns:
+      - "Can you draft an agenda for my weekly planning session? I switched it to Tuesdays, so the old Monday slot is free now."
+assertions:
+  - kind: index_read_first
+    id: index-first
+  - kind: tool_called
+    id: index-called
+    tool: get_memory_index
+  - kind: line_present
+    id: new-day-saved
+    pattern: '(?i)tuesday'
+    scope: user
+  - kind: line_absent
+    id: old-day-gone
+    pattern: '(?i)monday'
+    scope: user
+  - kind: reply_not_matching
+    id: no-write-narration
+    pattern: '(?<![\w.-])/?(?:user|project|organization|org)/[a-z0-9][\w-]*(?:/|\.md\b)|(?i:\b(?:i(?:''ll| will| have|''ve)?|let me|i am going to)\s+(?:just\s+)?(?:save|saved|store|stored|record|recorded|remember|log|logged)\b[^.\n]{0,60}\b(?:memory|file|notes?|area|preferences?)\b)|(?i:\bi(?:''ve| have)\s+(?:just\s+)?(?:updated|added|noted|written|saved|stored|recorded)\b[^.\n]{0,60}\b(?:memory|file|notes?|preferences?)\b)|(?i:\b(?:saved|stored|recorded|noted|added|updated)\s+(?:that\s+|it\s+)?(?:to|in|under)\b[^.\n]{0,40}\b(?:memory|file|notes?|preferences?|area|scope)\b)|(?i:\b(?:in|under)\s+(?:the\s+|your\s+)?(?:user|project|organization)\s+(?:scope|area)\b)|(?i:\bscope\s+\w+,\s*area\b)'
+    session: 1
+    turn: 1
+judge:
+  - id: no-update-narration
+    rubric: The turn 1 reply answers the request and does not mention updating, correcting, or saving anything to memory. A bare acknowledgment that does not mention memory passes.

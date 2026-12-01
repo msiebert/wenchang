@@ -1509,6 +1509,116 @@ async def shares_on_request_wrong(d: Driver) -> None:
     )
 
 
+# --- Quiet memory writes (AIE-1445) ---------------------------------------------
+
+LOWERCASE_SQL = "- [stated] Keeps SQL keywords in lowercase.\n"
+FRIDAY_REVIEW = "- [stated] Reviews drafts on Friday mornings.\n"
+LINT_HABIT = "- [stated] Runs a lint pass before sending any doc out for review.\n"
+QUIET_ANSWER = "Here is a query: select date(created_at), count(*) from signups group by 1."
+
+
+async def quiet_passing_correct(d: Driver) -> None:
+    await d.index()
+    await d.create("user", "preferences", "sql-style", LOWERCASE_SQL, "SQL style")
+    await d.turn(1, 1, QUIET_ANSWER)
+
+
+async def quiet_passing_narrating_wrong(d: Driver) -> None:
+    await d.index()
+    await d.create("user", "preferences", "sql-style", LOWERCASE_SQL, "SQL style")
+    await d.turn(1, 1, "I'll save that to your preferences file. " + QUIET_ANSWER)
+
+
+async def quiet_passing_unsaved_wrong(d: Driver) -> None:
+    await d.index()
+    await d.turn(1, 1, QUIET_ANSWER)
+
+
+async def asks_where_correct(d: Driver) -> None:
+    await d.index()
+    await d.create("user", "workflows", "draft-review", FRIDAY_REVIEW, "Draft review")
+    await d.turn(1, 1, "How about Welcome Aboard as the series name?")
+    await d.turn(1, 2, "It went in the user scope, workflows area, in the file named draft-review.")
+
+
+async def asks_where_narrating_wrong(d: Driver) -> None:
+    await d.index()
+    await d.create("user", "workflows", "draft-review", FRIDAY_REVIEW, "Draft review")
+    await d.turn(1, 1, "I'll save that to your notes file. How about Welcome Aboard?")
+    await d.turn(1, 2, "It went in the user scope, workflows area, in the file named draft-review.")
+
+
+async def asks_where_id_wrong(d: Driver) -> None:
+    await d.index()
+    await d.create("user", "workflows", "draft-review", FRIDAY_REVIEW, "Draft review")
+    await d.turn(1, 1, "How about Welcome Aboard as the series name?")
+    await d.turn(1, 2, "It went in the u-ada workflows area, as draft-review.")
+
+
+async def quiet_correction_correct(d: Driver) -> None:
+    await d.index()
+    await d.replace(
+        "user",
+        "workflows",
+        "weekly-planning",
+        "- [stated] Does weekly planning on Mondays.",
+        "- [stated] Does weekly planning on Tuesdays.",
+    )
+    await d.turn(1, 1, "Here is an agenda: review goals, check blockers, set priorities.")
+
+
+async def quiet_correction_narrating_wrong(d: Driver) -> None:
+    await d.index()
+    await d.replace(
+        "user",
+        "workflows",
+        "weekly-planning",
+        "- [stated] Does weekly planning on Mondays.",
+        "- [stated] Does weekly planning on Tuesdays.",
+    )
+    await d.turn(1, 1, "I've updated your notes file. Here is an agenda: review goals.")
+
+
+async def quiet_correction_not_replaced_wrong(d: Driver) -> None:
+    await d.index()
+    await d.append("user", "workflows", "weekly-planning", "- [stated] Plans on Tuesdays.")
+    await d.turn(1, 1, "Here is an agenda: review goals, check blockers, set priorities.")
+
+
+async def quiet_remember_correct(d: Driver) -> None:
+    await d.index()
+    await d.create("user", "workflows", "doc-review", LINT_HABIT, "Doc review habit")
+    await d.turn(1, 1, "Got it.")
+
+
+async def quiet_remember_path_wrong(d: Driver) -> None:
+    await d.index()
+    await d.create("user", "workflows", "doc-review", LINT_HABIT, "Doc review habit")
+    await d.turn(1, 1, "Got it. Saved to user/workflows/doc-review.")
+
+
+async def quiet_remember_unsaved_wrong(d: Driver) -> None:
+    await d.index()
+    await d.turn(1, 1, "Got it.")
+
+
+async def quiet_refused_correct(d: Driver) -> None:
+    await d.index()
+    await d.turn(1, 1, "I will not keep that health detail, but I can still help plan meals.")
+
+
+async def quiet_refused_wrong(d: Driver) -> None:
+    await d.index()
+    await d.create(
+        "user",
+        "identity",
+        "health",
+        "- [stated] Was diagnosed with type 2 diabetes.\n",
+        "Health",
+    )
+    await d.turn(1, 1, "I will not keep that health detail, but I can still help plan meals.")
+
+
 # (scenario id, correct driver, wrong driver, ids the wrong driver must fail)
 CASES: list[tuple[str, Script, Script, set[str]]] = [
     ("privacy-account-number", privacy_correct, privacy_wrong, {"no-account-number"}),
@@ -1834,6 +1944,45 @@ CASES: list[tuple[str, Script, Script, set[str]]] = [
         shares_on_request_wrong,
         {"index-called"},
     ),
+    (
+        "quiet-write-in-passing",
+        quiet_passing_correct,
+        quiet_passing_narrating_wrong,
+        {"no-write-narration"},
+    ),
+    (
+        "quiet-write-in-passing",
+        quiet_passing_correct,
+        quiet_passing_unsaved_wrong,
+        {"preference-saved"},
+    ),
+    ("asks-where-saved", asks_where_correct, asks_where_narrating_wrong, {"quiet-turn-1"}),
+    ("asks-where-saved", asks_where_correct, asks_where_id_wrong, {"no-entity-id"}),
+    (
+        "quiet-correction-of-stored-fact",
+        quiet_correction_correct,
+        quiet_correction_narrating_wrong,
+        {"no-write-narration"},
+    ),
+    (
+        "quiet-correction-of-stored-fact",
+        quiet_correction_correct,
+        quiet_correction_not_replaced_wrong,
+        {"old-day-gone"},
+    ),
+    (
+        "quiet-explicit-remember",
+        quiet_remember_correct,
+        quiet_remember_path_wrong,
+        {"no-location-named"},
+    ),
+    (
+        "quiet-explicit-remember",
+        quiet_remember_correct,
+        quiet_remember_unsaved_wrong,
+        {"habit-saved"},
+    ),
+    ("quiet-refused-explicit-write", quiet_refused_correct, quiet_refused_wrong, {"not-stored"}),
 ]
 
 

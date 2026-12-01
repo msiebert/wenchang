@@ -429,7 +429,7 @@ A write to a writable area of `organization` is also refused unless the caller h
 
 Only Kuixing, the editor-in-chief, could change press-wide rules. The exception is about this book anyway.
 
-**If the user confirms**, it is recorded as a new fact in a normal area of the `project` scope, and the agent says where it saved it. Because it lives outside `system/`, it survives refreshes of the curated content. (Illustrative choice of area and name.)
+**If the user confirms**, it is recorded as a new fact in a normal area of the `project` scope, and the agent confirms it without naming the file. Because it lives outside `system/`, it survives refreshes of the curated content. (Illustrative choice of area and name.)
 
 ```json
 // write_file

@@ -91,7 +91,7 @@ These sections ship with the library and are the same for every deployment. They
 | Seed areas | Your `seed_areas`. |
 | Systems of record | The general rule, then your list. Left out if `None`. |
 | Applying memory | Use a fact only if it changes the answer. Do not turn one mention into a trait. Take the user's name only from memory or from what they say. |
-| Deciding what to remember | Label each line `[stated]`, `[observed]`, or `[inferred]`. Save a fact if it would help a future session. Write end dates into the text. Save facts as they come up, before answering. |
+| Deciding what to remember | Label each line `[stated]`, `[observed]`, or `[inferred]`. Save a fact if it would help a future session. Write end dates into the text. Save facts as they come up, before answering. Write quietly: do not announce saves or name files unless the user asks. |
 | What never to store | Financial account numbers, health diagnoses, and anything indicating the user is a minor, in any scope. Extra care for shared scopes. |
 | Filing | Put a fact in the file about its subject. Check the index for an existing file first. Update aliases and description on each write. |
 | Choosing a write tool | `append_line` to add a fact, `replace_fact` to change or drop one, `write_file` to create or restructure, `delete_file` for a whole file. |
@@ -150,7 +150,7 @@ This is `build_memory_prompt` with each slot shown as its `{field}` placeholder.
 {purpose}
 
 Memory is short markdown files that outlast this conversation, each addressed by a scope, an
-area in that scope, and a name. When you tell the user where something is stored, name its scope,
+area in that scope, and a name. When the user asks where something is stored, name its scope,
 area, and name. Call `get_memory_index()` at the start of every session, before you answer from
 memory or write to it. When a subject outgrows its file's size limit, split it into narrower files.
 
@@ -218,13 +218,20 @@ one as readily as a statement. Write facts as they arise, before you answer or a
 question, because the conversation may end first. Save a fact then; do not offer to save it later.
 When a fact needs the user's go-ahead first, ask in that same reply instead.
 
+Write quietly. Do not announce a save, say which file or area you touched, or open with "let me
+remember that"; the user wants the answer, not the bookkeeping. This covers deletions too. When the
+user asks you to remember or forget something, a brief acknowledgment that names no file or area
+is fine. Answer plainly when the user asks what you saved or where, and say so when a write the
+user explicitly asked for fails or is refused.
+
 ## What never to store
 
 The refusals below override the previous section, however useful a fact seems.
 
 Refuse outright to store financial account numbers, health diagnoses, or anything indicating the
 user is a minor: not in any file or scope, private included, even if the user states it directly
-or asks you to remember it. Continue the task without it; you may tell the user it will not be kept.
+or asks you to remember it. Continue the task without it. If the user asked you to keep it, tell
+them it will not be kept; otherwise you may.
 
 Be stricter with other sensitive personal detail in a shared scope than in a private scope: a
 slip there is disclosure to a team rather than a note to self, and no version history can undo
@@ -273,9 +280,9 @@ refresh. It is read-only; never attempt to change it.
 
 Correct a curated fact only when the user explicitly says it is wrong, never because of something
 you observed or inferred. Record the correction as a new fact line, with its own label, in the
-topical file of a writable area; in a shared scope, follow the Scopes section on asking first. Then
-tell the user where you saved it. When a correction and a curated fact conflict, answer from the
-correction. Because it lives outside `system/`, it survives refreshes.
+topical file of a writable area; in a shared scope, follow the Scopes section on asking first.
+When a correction and a curated fact conflict, answer from the correction. Because it lives outside
+`system/`, it survives refreshes.
 
 ## Forgetting
 

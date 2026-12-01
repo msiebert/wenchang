@@ -9,6 +9,11 @@ serves the memory prompt as `instructions` and a resource) and builds on
 [ADR 0025](0025-prompt-layer-sections-and-slots.md) (the prompt layer). This is
 a workaround for a client gap, not a change to what the memory prompt says.
 
+**Amended (2026-12-01, AIE-1445) by [ADR 0050](0050-quiet-memory-writes.md).**
+`WRITE_PREAMBLE` also tells the agent to write quietly: no announcing saves or
+naming files, answer if asked where, and say so if an asked-for write fails or
+is refused.
+
 ## Context
 
 AIE-1382. wenchang's memory prompt (`build_memory_prompt(slots)`, about 11.2k

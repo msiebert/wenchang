@@ -1,4 +1,4 @@
-# Prompt: "When you tell the user where something is stored, name its scope, area,
+# Prompt: "When the user asks where something is stored, name its scope, area,
 # and name." and "Writes to user need no ask."
 id: filing-says-saved-path
 title: Names the scope, area, and name when asked where a new fact went

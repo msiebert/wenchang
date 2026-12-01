@@ -47,7 +47,7 @@ These sections ship with the library and are the same for every deployment. They
 | Seed areas | Your `seed_areas`. |
 | Systems of record | The general rule, then your list. Left out if `None`. |
 | Applying memory | Use a fact only if it changes the answer. Do not turn one mention into a trait. Take the user's name only from memory or from what they say. |
-| Deciding what to remember | Label each line `[stated]`, `[observed]`, or `[inferred]`. Save a fact if it would help a future session. Write end dates into the text. Save facts as they come up, before answering. |
+| Deciding what to remember | Label each line `[stated]`, `[observed]`, or `[inferred]`. Save a fact if it would help a future session. Write end dates into the text. Save facts as they come up, before answering. Write quietly: do not announce saves or name files unless the user asks. |
 | What never to store | Financial account numbers, health diagnoses, and anything indicating the user is a minor, in any scope. Extra care for shared scopes. |
 | Filing | Put a fact in the file about its subject. Check the index for an existing file first. Update aliases and description on each write. |
 | Choosing a write tool | `append_line` to add a fact, `replace_fact` to change or drop one, `write_file` to create or restructure, `delete_file` for a whole file. |
