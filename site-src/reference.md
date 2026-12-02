@@ -6,12 +6,12 @@ Version 0.2.0. Everything here is taken from the source: the tool layer (`wencha
 
 Seven tools. With `tool_prefix` set, each is registered as `{tool_prefix}_{name}`. All results are JSON objects; all failures are rendered as described under [errors](#errors). In every tool, `scope`, `area`, and `name` are strings, and `expected_version` is a string (the `version` from a prior result).
 
-Common file object, returned by `read_file`, `write_file`, `append_line`, and `replace_fact`:
+Common file object. `read_file` returns it whole; only `read_file` carries `content`. `write_file`, `append_line`, and `replace_fact` return it without `content` on success, like an index entry:
 
 | Field | Type | Notes |
 | --- | --- | --- |
 | `scope`, `area`, `name` | string | Where the file lives. |
-| `content` | string | The body. Present on a file; absent on index and list entries. |
+| `content` | string | The body. Present only on `read_file` results; absent on write results and on index and list entries. |
 | `version` | string | Opaque. Pass as `expected_version`. |
 | `description` | string | |
 | `aliases` | array of strings | |
@@ -75,7 +75,7 @@ Returns `{"entries": [...], "next_cursor": string | null}`. Entries are the comm
 | `aliases` | array of strings | yes | Replaces the stored set (use `[]` for none). |
 | `expected_version` | string or null | yes | `null` creates (fails if the file exists); otherwise the version being replaced. |
 
-Returns the common file object. Errors: `VersionConflictError`, `NotFoundError` (`file_absent`, when replacing a file that does not exist), `OversizeWriteError`, `FileQuotaExceededError` (creating a file in an entity at its [file cap](storage.md#file-cap)), `InvalidArgumentError`, `RestrictedScopeError`.
+Returns the common file object without `content`. Errors: `VersionConflictError`, `NotFoundError` (`file_absent`, when replacing a file that does not exist), `OversizeWriteError`, `FileQuotaExceededError` (creating a file in an entity at its [file cap](storage.md#file-cap)), `InvalidArgumentError`, `RestrictedScopeError`.
 
 ### append_line {#append_line}
 
@@ -91,7 +91,7 @@ Returns the common file object. Errors: `VersionConflictError`, `NotFoundError` 
 | `aliases` | array of strings or null | no (default `null`) | Added to existing aliases, never removed. |
 | `description` | string or null | no (default `null`) | Replaces the stored description when given. |
 
-The file must already exist (`NotFoundError` with `file_absent` otherwise). A newline is added before the line if the body does not end with one, and one after. Returns the common file object.
+The file must already exist (`NotFoundError` with `file_absent` otherwise). A newline is added before the line if the body does not end with one, and one after. Returns the common file object without `content`.
 
 ### replace_fact {#replace_fact}
 
@@ -108,7 +108,7 @@ The file must already exist (`NotFoundError` with `file_absent` otherwise). A ne
 | `aliases` | array of strings or null | no (default `null`) | Added to existing aliases, never removed. |
 | `description` | string or null | no (default `null`) | Replaces the stored description when given. |
 
-Zero or several matches return `ReplaceFactMatchError` with the current content, version, and `match_count`. Returns the common file object.
+Zero or several matches return `ReplaceFactMatchError` with the current content, version, and `match_count`. On success returns the common file object without `content`.
 
 ### delete_file {#delete_file}
 

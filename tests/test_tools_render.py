@@ -198,13 +198,91 @@ def test_render_none() -> None:
 
 @pytest.mark.parametrize(
     "value",
-    ["text", {"path": _PATH}, _entry(_PATH)],
-    ids=["str", "dict", "file-entry"],
+    ["text", {"path": _PATH}],
+    ids=["str", "dict"],
 )
 def test_render_unsupported_value_raises_type_error(value: object) -> None:
-    """AIE-1044, US7.5: any value other than the four supported types is a TypeError."""
+    """AIE-1044, US7.5: any value other than the supported types is a TypeError.
+    A FileEntry is supported since AIE-1446 (see the top-level FileEntry tests).
+    """
     with pytest.raises(TypeError):
         render_result(value)  # pyright: ignore[reportArgumentType]
+
+
+def test_render_file_entry_top_level() -> None:
+    """AIE-1446, US1.1, FR-002: a top-level FileEntry (a write result) renders the
+    eight entry keys in order, with no content and no path.
+    """
+    out = render_result(_entry(_PATH))
+
+    assert out == _entry_fields("user", "notes", "a")
+    assert list(out) == [
+        "scope",
+        "area",
+        "name",
+        "version",
+        "description",
+        "aliases",
+        "sources",
+        "last_updated",
+    ]
+    assert "content" not in out
+    _assert_no_path_keys(out)
+    _round_trips(out)
+
+
+def test_render_file_entry_equals_memory_file_render_minus_content() -> None:
+    """AIE-1446, US1.1, US3.2: a FileEntry renders as the MemoryFile with the same
+    path, metadata, and version does, minus content.
+    """
+    file = MemoryFile(_PATH, "- [stated] x\n", _METADATA, _VERSION)
+    entry = FileEntry(file.path, file.metadata, file.version)
+
+    expected = {k: v for k, v in render_result(file).items() if k != "content"}
+
+    assert render_result(entry) == expected
+    assert "content" in render_result(file)
+
+
+def test_render_top_level_file_entry_malformed_path_renders_none_segments() -> None:
+    """AIE-1446, FR-002: a top-level FileEntry with a malformed path renders None
+    scope, area, and name, like a list entry.
+    """
+    out = render_result(_entry("not-a-path"))
+
+    assert out == _entry_fields(None, None, None)
+    _round_trips(out)
+
+
+def test_render_top_level_file_entry_drops_non_str_path() -> None:
+    """AIE-1446, FR-002: a top-level FileEntry with a non-str path omits scope,
+    area, and name and never raises.
+    """
+    out = render_result(FileEntry(cast(str, 5), _METADATA, _VERSION))
+
+    for key in ("scope", "area", "name", "content"):
+        assert key not in out
+    assert out["version"] == "v-17"
+    _round_trips(out)
+
+
+def test_render_top_level_file_entry_drops_hostile_fields() -> None:
+    """AIE-1446, FR-002: a top-level FileEntry with a non-str version, a tuple
+    description, and hostile metadata members renders without raising and drops
+    the bad fields.
+    """
+    out = render_result(FileEntry(_PATH, _hostile_metadata(), cast(VersionToken, 5)))
+
+    assert "version" not in out
+    assert out["aliases"] == ["b"]
+    assert out["sources"] == ["s"]
+    assert "content" not in out
+    _round_trips(out)
+
+    tuple_description = render_result(FileEntry(_PATH, _tuple_description_metadata(), _VERSION))
+    assert "description" not in tuple_description
+    assert tuple_description["name"] == "a"
+    _round_trips(tuple_description)
 
 
 def test_render_malformed_entry_path_renders_none_segments() -> None:

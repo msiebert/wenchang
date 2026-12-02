@@ -18,7 +18,7 @@ from typing import cast
 
 import pytest
 
-from wenchang.core import MemoryFile, MemoryStore
+from wenchang.core import FileEntry, MemoryFile, MemoryStore
 from wenchang.errors import NotFoundError
 from wenchang.identity import Identity, ResolutionFailure, SandboxResolver, ScopeGrant
 from wenchang.observer import ToolCallRecord
@@ -117,7 +117,7 @@ def _bind(client: InProcessClient, on_call: Callable[[ToolCallRecord], None]) ->
     )
 
 
-def _seed(client: InProcessClient, name: str = "a") -> MemoryFile:
+def _seed(client: InProcessClient, name: str = "a") -> FileEntry:
     """Write a file through tools with no observer."""
     plain = MemoryTools(client, IDENTITY, POLICY, source=SOURCE)
     return plain.write_file("user", "notes", name, CONTENT, DESCRIPTION, ["tea"], None)
@@ -206,12 +206,12 @@ def _exercise_all(call: Callable[[str], Callable[..., object]], name: str) -> No
     call("read_file")("user", "notes", "seed")
     call("list_prefix")("user")
     written = cast(
-        MemoryFile,
+        FileEntry,
         call("write_file")("user", "notes", name, CONTENT, DESCRIPTION, ["tea"], None),
     )
-    appended = cast(MemoryFile, call("append_line")("user", "notes", name, LINE, written.version))
+    appended = cast(FileEntry, call("append_line")("user", "notes", name, LINE, written.version))
     replaced = cast(
-        MemoryFile,
+        FileEntry,
         call("replace_fact")("user", "notes", name, OLD, NEW, appended.version),
     )
     call("delete_file")("user", "notes", name, replaced.version)
@@ -411,6 +411,28 @@ def test_render_failure_is_recorded_as_error() -> None:
     assert records[0].result["category"] == "internal"
 
 
+def test_successful_write_records_content_free_result() -> None:
+    """A successful write_file, append_line, and replace_fact each record the
+    content-free rendered result: no content key, equal to render_result of the
+    returned FileEntry (AIE-1446, US1.8).
+    """
+    client = _client()
+    records: list[ToolCallRecord] = []
+    tools = _bind(client, records.append)
+
+    written = tools.write_file("user", "notes", "w", CONTENT, DESCRIPTION, ["tea"], None)
+    appended = tools.append_line("user", "notes", "w", LINE, written.version)
+    replaced = tools.replace_fact("user", "notes", "w", OLD, NEW, appended.version)
+
+    assert [r.tool for r in records] == ["write_file", "append_line", "replace_fact"]
+    for record, returned in zip(records, (written, appended, replaced), strict=True):
+        assert type(returned) is FileEntry
+        assert record.is_error is False
+        assert "content" not in record.result
+        assert dict(record.result) == render_result(returned)
+        assert dict(record.result)["version"] == str(returned.version)
+
+
 # --- US2: a failing observer never breaks the call --------------------------------
 
 
@@ -477,7 +499,8 @@ def test_uncopyable_arguments_are_logged_not_delivered(
     assert records == []
     assert written.metadata.aliases == ("tea",)
     plain = MemoryTools(tools.client, IDENTITY, POLICY, source=SOURCE)
-    assert plain.read_file("user", "notes", "a") == written
+    stored = plain.read_file("user", "notes", "a")
+    assert FileEntry(stored.path, stored.metadata, stored.version) == written
     errors = _errors(caplog)
     assert len(errors) == 1
     assert errors[0].levelno == logging.ERROR

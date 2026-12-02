@@ -282,6 +282,10 @@ def _unmapped_return(self: MemoryTools, scope: str) -> str:
     raise NotImplementedError
 
 
+def _entry_return(self: MemoryTools, scope: str) -> FileEntry:
+    raise NotImplementedError
+
+
 def _nullable_token(self: MemoryTools, x: VersionToken | None = None) -> None:
     raise NotImplementedError
 
@@ -312,6 +316,88 @@ def test_unmapped_return_raises(monkeypatch: pytest.MonkeyPatch) -> None:
 
     with pytest.raises(TypeError):
         tool_schemas()
+
+
+_WRITE_TOOLS = ("write_file", "append_line", "replace_fact")
+
+
+def _entry_schema() -> dict[str, Any]:
+    list_output = _obj(tool_schemas()["list_prefix"].output)
+    return _obj(list_output["properties"]["entries"]["items"])
+
+
+def test_file_entry_return_annotation_maps_to_entry_schema(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A tool method annotated -> FileEntry derives the entry schema as its output
+    (AIE-1446, US4.5).
+    """
+    monkeypatch.setattr(MemoryTools, "delete_file", _entry_return)
+
+    assert tool_schemas()["delete_file"].output == _entry_schema()
+
+
+@pytest.mark.parametrize("tool", _WRITE_TOOLS)
+def test_write_tool_output_equals_entry_schema(tool: str) -> None:
+    """The output of each write tool deep-equals the index entry schema: eight
+    required properties, closed, no content (AIE-1446, US4.1, SC-002).
+    """
+    output = tool_schemas()[tool].output
+
+    assert output == _entry_schema()
+    properties = _obj(output["properties"])
+    assert "content" not in properties
+    assert set(properties) == {
+        "scope",
+        "area",
+        "name",
+        "version",
+        "description",
+        "aliases",
+        "sources",
+        "last_updated",
+    }
+    assert set(cast(list[str], output["required"])) == set(properties)
+    assert output["additionalProperties"] is False
+
+
+def test_read_file_output_still_requires_content_and_others_unchanged() -> None:
+    """read_file's output still has and requires content; exactly the three write
+    tools' outputs equal the entry schema, and no other tool's does
+    (AIE-1446, US4.2, US4.4).
+    """
+    schemas = tool_schemas()
+    read_output = schemas["read_file"].output
+
+    assert "content" in _obj(read_output["properties"])
+    assert "content" in cast(list[str], read_output["required"])
+    equal_to_entry = {n for n, sc in schemas.items() if sc.output == _entry_schema()}
+    assert equal_to_entry == set(_WRITE_TOOLS)
+    assert read_output != _entry_schema()
+
+
+def test_error_schema_unchanged_by_write_result_change() -> None:
+    """The error schema equals the committed snapshot and still has an optional
+    content property (AIE-1446, US2.4).
+    """
+    assert error_schema() == _snapshot()["error"]
+    properties = _obj(error_schema()["properties"])
+    assert "content" in properties
+    assert "content" not in cast(list[str], error_schema().get("required", []))
+
+
+@pytest.mark.parametrize("tool", _WRITE_TOOLS)
+def test_write_render_validates_and_added_content_fails(tool: str) -> None:
+    """A real write result validates against the write tool's output, and the
+    same payload with a content key fails because the schema is closed
+    (AIE-1446, US4.3).
+    """
+    payloads = [p for name, p in _us3_1_payloads() if name == tool]
+    assert payloads
+    for payload in payloads:
+        assert "content" not in payload
+        _assert_output(tool, payload)
+        assert _errors(tool_schemas()[tool].output, {**payload, "content": "x"}) != []
 
 
 def test_nullable_newtype_default_derives(monkeypatch: pytest.MonkeyPatch) -> None:

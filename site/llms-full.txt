@@ -2059,12 +2059,12 @@ Version 0.2.0. Everything here is taken from the source: the tool layer (`wencha
 
 Seven tools. With `tool_prefix` set, each is registered as `{tool_prefix}_{name}`. All results are JSON objects; all failures are rendered as described under [errors](#errors). In every tool, `scope`, `area`, and `name` are strings, and `expected_version` is a string (the `version` from a prior result).
 
-Common file object, returned by `read_file`, `write_file`, `append_line`, and `replace_fact`:
+Common file object. `read_file` returns it whole; only `read_file` carries `content`. `write_file`, `append_line`, and `replace_fact` return it without `content` on success, like an index entry:
 
 | Field | Type | Notes |
 | --- | --- | --- |
 | `scope`, `area`, `name` | string | Where the file lives. |
-| `content` | string | The body. Present on a file; absent on index and list entries. |
+| `content` | string | The body. Present only on `read_file` results; absent on write results and on index and list entries. |
 | `version` | string | Opaque. Pass as `expected_version`. |
 | `description` | string | |
 | `aliases` | array of strings | |
@@ -2128,7 +2128,7 @@ Returns `{"entries": [...], "next_cursor": string | null}`. Entries are the comm
 | `aliases` | array of strings | yes | Replaces the stored set (use `[]` for none). |
 | `expected_version` | string or null | yes | `null` creates (fails if the file exists); otherwise the version being replaced. |
 
-Returns the common file object. Errors: `VersionConflictError`, `NotFoundError` (`file_absent`, when replacing a file that does not exist), `OversizeWriteError`, `FileQuotaExceededError` (creating a file in an entity at its [file cap](storage.md#file-cap)), `InvalidArgumentError`, `RestrictedScopeError`.
+Returns the common file object without `content`. Errors: `VersionConflictError`, `NotFoundError` (`file_absent`, when replacing a file that does not exist), `OversizeWriteError`, `FileQuotaExceededError` (creating a file in an entity at its [file cap](storage.md#file-cap)), `InvalidArgumentError`, `RestrictedScopeError`.
 
 ### append_line
 
@@ -2144,7 +2144,7 @@ Returns the common file object. Errors: `VersionConflictError`, `NotFoundError` 
 | `aliases` | array of strings or null | no (default `null`) | Added to existing aliases, never removed. |
 | `description` | string or null | no (default `null`) | Replaces the stored description when given. |
 
-The file must already exist (`NotFoundError` with `file_absent` otherwise). A newline is added before the line if the body does not end with one, and one after. Returns the common file object.
+The file must already exist (`NotFoundError` with `file_absent` otherwise). A newline is added before the line if the body does not end with one, and one after. Returns the common file object without `content`.
 
 ### replace_fact
 
@@ -2161,7 +2161,7 @@ The file must already exist (`NotFoundError` with `file_absent` otherwise). A ne
 | `aliases` | array of strings or null | no (default `null`) | Added to existing aliases, never removed. |
 | `description` | string or null | no (default `null`) | Replaces the stored description when given. |
 
-Zero or several matches return `ReplaceFactMatchError` with the current content, version, and `match_count`. Returns the common file object.
+Zero or several matches return `ReplaceFactMatchError` with the current content, version, and `match_count`. On success returns the common file object without `content`.
 
 ### delete_file
 
@@ -2518,7 +2518,6 @@ User-scope writes need no ask, so it files the fact right away. `expected_versio
   "scope": "user",
   "area": "preferences",
   "name": "prose-style",
-  "content": "- [stated] Writes in close third person, past tense.\n",
   "version": "1",
   "description": "Prose style preferences",
   "aliases": ["narration", "voice"],
@@ -2571,7 +2570,7 @@ The description is relevant to drafting prose, so the agent opens the file.
 ```json
 // read_file
 { "scope": "user", "area": "preferences", "name": "prose-style" }
-// result: the same file object as the write result above, content included
+// result: the same fields as the write result above, plus content
 ```
 
 > **Agent** (illustrative): Here is an opening for chapter 4, in close third person and past tense, as before.
@@ -2652,7 +2651,6 @@ The agent retries with version `"2"` and does not bother the user. Diya's line i
   "scope": "project",
   "area": "timeline",
   "name": "main-timeline",
-  "content": "- [stated] Lin Qiao sits the provincial examination in the autumn of year 1.\n- [stated] The Yunmen flood happens the night before the results.\n- [stated] Han Zhou is posted to the northern garrison in the winter of year 2.\n- [stated] Lin Qiao leaves the capital in the spring of year 3.\n",
   "version": "3",
   "description": "Order of events in the novel",
   "aliases": ["chronology", "timeline"],
@@ -2713,7 +2711,6 @@ After `get_memory_index()` shows the file at version `"1"`, the agent calls `rep
   "scope": "project",
   "area": "characters",
   "name": "lin-qiao",
-  "content": "- [stated] Has grey eyes.\n- [stated] Is 24 at the start of the novel.\n- [stated] Grew up in Yunmen, a river town.\n",
   "version": "2",
   "description": "Lin Qiao, the protagonist",
   "aliases": ["Qiao"],
@@ -2811,7 +2808,6 @@ The prompt says removal is total. One of Han Zhou's facts exists only because of
   "scope": "project",
   "area": "characters",
   "name": "han-zhou",
-  "content": "- [stated] Is Lin Qiao's rival at the examination.\n",
   "version": "3",
   "description": "Han Zhou, Lin Qiao's rival",
   "aliases": ["Han"],
@@ -2918,7 +2914,6 @@ Only Kuixing, the editor-in-chief, could change press-wide rules. The exception 
   "scope": "project",
   "area": "style",
   "name": "dialogue",
-  "content": "- [stated] Dialogue uses single quotation marks in this manuscript, an exception to house style.\n",
   "version": "2",
   "description": "Dialogue punctuation for this book",
   "aliases": ["quotation marks", "quotes"],

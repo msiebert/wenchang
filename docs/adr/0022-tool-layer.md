@@ -4,7 +4,7 @@ Date: 2026-10-02
 
 ## Status
 
-Accepted
+Accepted. Amended by [ADR 0051](0051-content-free-write-results.md).
 
 ## Context
 

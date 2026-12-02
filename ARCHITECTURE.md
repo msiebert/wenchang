@@ -1135,6 +1135,19 @@ planned piece.
   `NOT_GRANTED` and `INVALID_PATH` are unreachable through the tools; it
   still runs on every mutation as the single home of the `system/` and role
   rules.
+  `write_file`, `append_line`, and `replace_fact` return a fresh
+  `FileEntry(path, metadata, version)` built by plain attribute reads from
+  the client's `MemoryFile`; the client's object, and its `content`, never
+  reach the agent. `read_file` still returns a `MemoryFile`, `list_prefix`
+  a `ListPage`, `get_memory_index` a `MemoryIndex`, and `delete_file`
+  `None`. A client that returns an off-contract value from a write makes
+  the call raise, which renders as an `internal` error. Error results are
+  unchanged: `VersionConflictError` and `ReplaceFactMatchError` still carry
+  the current content. `MemoryStore`, `TransportClient`, and the transport
+  conformance suite still return and check a full `MemoryFile`, so a
+  `replace_fact` re-applied against a newer version no longer shows the
+  concurrent lines in its result; the agent calls `read_file` for them (see
+  [ADR 0051](docs/adr/0051-content-free-write-results.md)).
   The tools narrow what core `paths` accepts, so a lookalike of `system`
   (`System`, a Cyrillic `ѕystem`, an inserted zero-width character) can't
   be addressed: every `area` (including `list_prefix`'s, when given) must
@@ -1177,8 +1190,10 @@ planned piece.
   renders as `scope`, `area`, `name` (from `parse_path`, or all `None` for
   a malformed path), `version` (`str`), `description`, `aliases` (list),
   `sources` (sorted list), and `last_updated` (the `metadata_to_map`
-  string), plus `content` for a `MemoryFile`; a `ListPage` as `entries`
-  and `next_cursor`; a `MemoryIndex` as `entries` and `capped` rows of
+  string): a `FileEntry`, whether a list or index entry or a write
+  result, renders exactly those eight fields with no `content`; a
+  `MemoryFile` (only `read_file`'s result) adds `content`; a `ListPage` as
+  `entries` and `next_cursor`; a `MemoryIndex` as `entries` and `capped` rows of
   exactly `scope`, `area`, and `omitted`; `None` as `{"ok": True}`; any
   other value raises `TypeError`. `render_result` never raises for any
   value of a supported type and its output is always JSON-serializable: an
@@ -1219,8 +1234,9 @@ planned piece.
   `scope`, `transport`, and `version_token`, and none of `core`, `scope`,
   `identity`, or `transport` imports it. See
   [ADR 0022](docs/adr/0022-tool-layer.md),
-  [ADR 0026](docs/adr/0026-product-identity.md), and
-  [ADR 0043](docs/adr/0043-shared-tool-call-observer.md).
+  [ADR 0026](docs/adr/0026-product-identity.md),
+  [ADR 0043](docs/adr/0043-shared-tool-call-observer.md), and
+  [ADR 0051](docs/adr/0051-content-free-write-results.md).
 - **schemas** — JSON Schemas (draft 2020-12) for the tools, for adopters
   building their own tool definitions (`wenchang.schemas`). Its public
   names are `ToolSchema`, `tool_schemas`, and `error_schema`.
@@ -1235,8 +1251,11 @@ planned piece.
   `NewType`s over `str`, `Sequence[str]`, and `T | None`; parameters
   without a default are required, and defaults are carried as `"default"`.
   `output` is chosen by the method's return annotation (`MemoryIndex`,
-  `MemoryFile`, `ListPage`, `None`) from rendered shapes declared once in
-  the module. An unmapped annotation or default raises `TypeError`. The
+  `MemoryFile`, `FileEntry`, `ListPage`, `None`) from rendered shapes
+  declared once in the module: `MemoryFile` (`read_file`) maps to the file
+  shape with `content`, and `FileEntry` (the three write tools) maps to the
+  entry shape, the same as an index entry. An unmapped annotation or
+  default raises `TypeError`. The
   error schema is one flat object whose `category` and `reason` enums are
   generated from `errors`. The schemas describe on-contract output: every
   field is required, though `render_result` drops a field an off-contract
@@ -1246,7 +1265,8 @@ planned piece.
   no runtime dependency, imports `tools`, `core`, and `errors`, and
   nothing imports it. A committed snapshot and validation of real renders
   guard it against drift. See
-  [ADR 0042](docs/adr/0042-exported-tool-schemas.md).
+  [ADR 0042](docs/adr/0042-exported-tool-schemas.md) and
+  [ADR 0051](docs/adr/0051-content-free-write-results.md).
 - **prompts** — the instruction text layered over the tools: a subpackage
   (`wenchang.prompts`) that turns library-owned section text plus four
   adopter-supplied text slots into one markdown prompt. Its public names

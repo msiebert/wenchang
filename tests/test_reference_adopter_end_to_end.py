@@ -32,7 +32,14 @@ from evals.reference_adopter import (
     seed_path,
     seed_reference_memory,
 )
-from wenchang.core import ListCursor, ListPage, MemoryFile, MemoryIndex, index_entry_bytes
+from wenchang.core import (
+    FileEntry,
+    ListCursor,
+    ListPage,
+    MemoryFile,
+    MemoryIndex,
+    index_entry_bytes,
+)
 from wenchang.errors import NotFoundError, RestrictedScopeError, VersionConflictError
 from wenchang.file_format import FileMetadata
 from wenchang.identity import Identity
@@ -65,7 +72,7 @@ def _assert_no_path_keys(value: object) -> None:
             _assert_no_path_keys(member)
 
 
-def _rendered(value: MemoryFile | ListPage | MemoryIndex | None) -> dict[str, object]:
+def _rendered(value: MemoryFile | FileEntry | ListPage | MemoryIndex | None) -> dict[str, object]:
     """Render a result and check it has no path or prefix key (AIE-1252, US1)."""
     out = render_result(value)
     assert json.loads(json.dumps(out)) == out
@@ -211,10 +218,12 @@ def test_us3_scope_lifecycle(scope: str, identity: Identity, area: str) -> None:
     assert written["sources"] == [AGENT_SOURCE]
     assert written["aliases"] == ["alpha"]
     assert written["description"] == "E2E file"
+    assert "content" not in written
 
     # 3.3
     read_back = _rendered(tools.read_file(scope, area, name))
-    for key in ("content", "description", "aliases", "version"):
+    assert read_back["content"] == content
+    for key in ("description", "aliases", "version"):
         assert read_back[key] == written[key]
 
     # 3.4
@@ -230,7 +239,10 @@ def test_us3_scope_lifecycle(scope: str, identity: Identity, area: str) -> None:
             description="Updated E2E file",
         )
     )
-    assert appended["content"] == _text(read_back, "content") + line + "\n"
+    assert "content" not in appended
+    after_append = _rendered(tools.read_file(scope, area, name))
+    assert after_append["content"] == _text(read_back, "content") + line + "\n"
+    assert after_append["version"] == appended["version"]
     assert appended["aliases"] == ["alpha", "beta"]
     assert appended["description"] == "Updated E2E file"
     assert appended["version"] != read_back["version"]
@@ -239,10 +251,13 @@ def test_us3_scope_lifecycle(scope: str, identity: Identity, area: str) -> None:
     replaced = _rendered(
         tools.replace_fact(scope, area, name, "Second fact", "Revised fact", _version(appended))
     )
-    before = _text(appended, "content")
-    assert replaced["content"] == before.replace("Second fact", "Revised fact")
+    assert "content" not in replaced
+    before = _text(after_append, "content")
+    after_replace = _rendered(tools.read_file(scope, area, name))
+    assert after_replace["content"] == before.replace("Second fact", "Revised fact")
+    assert after_replace["version"] == replaced["version"]
     old_lines = before.splitlines(keepends=True)
-    new_lines = _text(replaced, "content").splitlines(keepends=True)
+    new_lines = _text(after_replace, "content").splitlines(keepends=True)
     assert len(new_lines) == len(old_lines)
     assert [a for a, b in zip(old_lines, new_lines, strict=True) if a != b] == [
         "- [stated] Second fact.\n"
@@ -550,7 +565,10 @@ def test_us7_2_retry_with_the_returned_version_merges_both_lines() -> None:
         )
     )
 
-    assert retried["content"] == seed.content + "- [observed] LA fact.\n- [observed] LM fact.\n"
+    assert "content" not in retried
+    read_back = _rendered(member.read_file(PROJECT, "metrics", seed.name))
+    assert read_back["content"] == seed.content + "- [observed] LA fact.\n- [observed] LM fact.\n"
+    assert read_back["version"] == retried["version"]
 
 
 def _run_budget_steps(client: InProcessClient) -> MemoryTools:

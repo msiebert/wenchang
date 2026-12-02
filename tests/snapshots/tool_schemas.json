@@ -421,9 +421,6 @@
               }
             ]
           },
-          "content": {
-            "type": "string"
-          },
           "version": {
             "type": "string"
           },
@@ -451,7 +448,6 @@
           "scope",
           "area",
           "name",
-          "content",
           "version",
           "description",
           "aliases",
@@ -548,9 +544,6 @@
               }
             ]
           },
-          "content": {
-            "type": "string"
-          },
           "version": {
             "type": "string"
           },
@@ -578,7 +571,6 @@
           "scope",
           "area",
           "name",
-          "content",
           "version",
           "description",
           "aliases",
@@ -679,9 +671,6 @@
               }
             ]
           },
-          "content": {
-            "type": "string"
-          },
           "version": {
             "type": "string"
           },
@@ -709,7 +698,6 @@
           "scope",
           "area",
           "name",
-          "content",
           "version",
           "description",
           "aliases",
