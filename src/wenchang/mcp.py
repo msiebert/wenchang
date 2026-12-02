@@ -35,7 +35,7 @@ except ImportError as exc:
     ) from exc
 
 import wenchang
-from wenchang.core import ListCursor, ListPage, MemoryFile, MemoryIndex
+from wenchang.core import FileEntry, ListCursor, ListPage, MemoryFile, MemoryIndex
 from wenchang.errors import ResolverFailureError
 from wenchang.identity import Identity, IdentityResolver, check_resolver
 from wenchang.observer import ToolCallObserver, ToolCallRecord, check_observer, notify_observer
@@ -76,7 +76,7 @@ _TOOL_PREFIX: Final = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9_-]{0,62}[A-Za-z0-9])
 
 _log = logging.getLogger("wenchang.mcp")
 
-_Result: TypeAlias = MemoryFile | ListPage | MemoryIndex | None
+_Result: TypeAlias = MemoryFile | FileEntry | ListPage | MemoryIndex | None
 
 # Wrappers annotate ctx as Context directly: MCPServer detects the injected
 # parameter by annotation and does not see through a type alias.

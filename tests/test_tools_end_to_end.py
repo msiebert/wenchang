@@ -18,7 +18,7 @@ from evals.reference_adopter import (
     bind_reference_tools,
     seed_reference_memory,
 )
-from wenchang.core import ListCursor, ListPage, MemoryFile, MemoryIndex, MemoryStore
+from wenchang.core import FileEntry, ListCursor, ListPage, MemoryFile, MemoryIndex, MemoryStore
 from wenchang.errors import (
     FileQuotaExceededError,
     InvalidArgumentError,
@@ -146,10 +146,13 @@ def test_end_to_end_lifecycle() -> None:
     created = tools.write_file(
         "user", "notes", "a", "- [stated] likes tea\n", "Drink preferences", ["drinks"], None
     )
+    assert type(created) is FileEntry
     assert created.path == path
+    assert "content" not in render_result(created)
     _json_safe(render_result(created))
 
     read = tools.read_file("user", "notes", "a")
+    assert type(read) is MemoryFile
     assert read.path == path
     assert read.content == "- [stated] likes tea\n"
     assert read.metadata.description == "Drink preferences"
@@ -168,15 +171,25 @@ def test_end_to_end_lifecycle() -> None:
     )
 
     appended = tools.append_line("user", "notes", "a", "- [observed] drinks coffee", read.version)
-    assert appended.content == "- [stated] likes tea\n- [observed] drinks coffee\n"
+    assert type(appended) is FileEntry
+    assert appended.version != read.version
     assert appended.metadata.sources == frozenset({_SOURCE})
+    assert "content" not in render_result(appended)
     _json_safe(render_result(appended))
+    after_append = tools.read_file("user", "notes", "a")
+    assert after_append.content == "- [stated] likes tea\n- [observed] drinks coffee\n"
+    assert after_append.version == appended.version
 
     replaced = tools.replace_fact(
         "user", "notes", "a", "likes tea", "likes green tea", appended.version
     )
-    assert replaced.content == "- [stated] likes green tea\n- [observed] drinks coffee\n"
+    assert type(replaced) is FileEntry
+    assert replaced.version != appended.version
+    assert "content" not in render_result(replaced)
     _json_safe(render_result(replaced))
+    after_replace = tools.read_file("user", "notes", "a")
+    assert after_replace.content == "- [stated] likes green tea\n- [observed] drinks coffee\n"
+    assert after_replace.version == replaced.version
 
     page = tools.list_prefix("user", "notes")
     assert [entry.path for entry in page.entries] == [path]
@@ -200,6 +213,22 @@ def test_end_to_end_lifecycle() -> None:
         tools.read_file("user", "notes", "a")
     assert excinfo.value.reason is NotFoundReason.FILE_ABSENT
     _json_safe(render_error(excinfo.value))
+
+
+def test_write_result_version_is_accepted_by_the_next_write() -> None:
+    """AIE-1446, US1.4: the version returned by each write tool is accepted as
+    expected_version by the next write on the same file.
+    """
+    tools = _bind(_client())
+
+    created = tools.write_file("user", "notes", "a", "- [stated] a\n", "d", [], None)
+    rewritten = tools.write_file("user", "notes", "a", "- [stated] a2\n", "d", [], created.version)
+    appended = tools.append_line("user", "notes", "a", "- [stated] b", rewritten.version)
+    replaced = tools.replace_fact("user", "notes", "a", "a2", "a3", appended.version)
+
+    assert type(rewritten) is FileEntry
+    assert tools.read_file("user", "notes", "a").content == "- [stated] a3\n- [stated] b\n"
+    assert tools.delete_file("user", "notes", "a", replaced.version) is None
 
 
 def test_append_line_unions_aliases_and_replaces_description_end_to_end() -> None:
