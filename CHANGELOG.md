@@ -6,6 +6,8 @@ the policy in [docs/releasing.md](docs/releasing.md).
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-01
+
 ### Changed
 
 - The memory prompt now tells the agent to save quietly: no announcing saves
@@ -133,7 +135,8 @@ First tagged release.
   integration path (new MCP server, existing MCP server, no MCP), with
   `llms.txt` for agents.
 
-[Unreleased]: https://github.com/msiebert/wenchang/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/msiebert/wenchang/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/msiebert/wenchang/releases/tag/v0.3.0
 [0.2.0]: https://github.com/msiebert/wenchang/releases/tag/v0.2.0
 [0.1.1]: https://github.com/msiebert/wenchang/releases/tag/v0.1.1
 [0.1.0]: https://github.com/msiebert/wenchang/releases/tag/v0.1.0
