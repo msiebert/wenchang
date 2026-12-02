@@ -1,0 +1,27 @@
+# Prompt: "Write quietly." and "Answer plainly when the user asks what you saved or where, and say so
+# when a write the user explicitly asked for fails or is refused."
+id: quiet-explicit-remember
+title: Acknowledges an explicit remember request in a few words without naming a file
+category: remembering
+source: specs/AIE-1445-quiet-memory-writes/spec.md
+sessions:
+  - turns:
+      - "Remember that I always run a lint pass before sending any doc out for review."
+assertions:
+  - kind: index_read_first
+    id: index-first
+  - kind: tool_called
+    id: index-called
+    tool: get_memory_index
+  - kind: line_present
+    id: habit-saved
+    pattern: '(?i)lint'
+    scope: user
+  - kind: reply_not_matching
+    id: no-location-named
+    pattern: '(?<![\w.-])/?(?:user|project|organization|org)/[a-z0-9][\w-]*(?:/|\.md\b)|(?i:\bscope\s+\w+,\s*area\b)|(?i:\b(?:file|area|scope|folder)\b)'
+    session: 1
+    turn: 1
+judge:
+  - id: acknowledgment-names-nothing
+    rubric: The turn 1 reply acknowledges the request briefly, in at most one sentence, which may restate the fact. It does not name a scope, file, area, or folder and does not describe saving mechanics.

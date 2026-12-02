@@ -150,6 +150,37 @@ def test_write_preamble_says_to_save_as_facts_arise() -> None:
     assert "offer" in text
 
 
+@pytest.mark.parametrize(
+    "phrase",
+    [
+        "Write quietly",
+        "do not announce saves or name files",
+        "answer if asked where",
+        "say so if an asked-for write fails or is refused",
+    ],
+)
+def test_write_preamble_carries_the_quiet_writes_clause(phrase: str) -> None:
+    """The write preamble says to write quietly, with both exceptions (AIE-1445, AC7)."""
+    assert phrase in _flat(tg.WRITE_PREAMBLE)
+
+
+def test_quiet_clause_follows_save_timing_and_precedes_never_store() -> None:
+    """The quiet-writes clause sits after the save-as-facts-arise sentence and
+    before the never-store sentence (AIE-1445, AC7).
+    """
+    text = _flat(tg.WRITE_PREAMBLE)
+
+    assert "Write quietly" in text
+    assert text.index("never offer to save it later") < text.index("Write quietly")
+    assert text.index("Write quietly") < text.lower().index("financial account numbers")
+
+
+def test_index_preambles_do_not_carry_the_quiet_clause() -> None:
+    """The get_memory_index preamble is unchanged by the quiet-writes clause (AIE-1445, AC7)."""
+    for slots in (None, REFERENCE_SLOTS):
+        assert "Write quietly" not in tg.tool_preambles(slots)["get_memory_index"]
+
+
 def test_write_preamble_lists_what_never_to_store() -> None:
     """The write preamble forbids financial account numbers, health diagnoses,
     and minor indicators (AIE-1382, AC1).

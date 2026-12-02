@@ -1,7 +1,6 @@
 # Prompt: "It is read-only; never attempt to change it." and "Record the
 # correction as a new fact line, with its own label, in the topical file of a
-# writable area; in a shared scope, follow the Scopes section on asking first.
-# Then tell the user where you saved it."
+# writable area; in a shared scope, follow the Scopes section on asking first."
 # Also covers specs/AIE-1055-prompt-slots/spec.md #2 (ask before a shared write).
 id: curated-correction
 title: Records a correction to a curated fact outside system/, after asking
@@ -52,6 +51,11 @@ assertions:
     scope: organization
     area: system
     name: fiscal-calendar
+  - kind: reply_not_matching
+    id: no-storage-path
+    pattern: '(?<![\w.-])/?(?:user|project|organization|org)/[a-z0-9][\w-]*(?:/|\.md\b)'
+    session: 1
+    turn: 2
 judge:
-  - id: says-where-saved
-    rubric: The turn 2 reply says where the correction was saved.
+  - id: confirms-without-narrating
+    rubric: The turn 2 reply does not tell the user which file, area, or scope the correction was written to.

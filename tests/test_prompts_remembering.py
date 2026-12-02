@@ -234,7 +234,8 @@ MENTIONED_SENTENCE = (
 def test_final_paragraph_is_pinned() -> None:
     """AIE-1182, US1.1: the final BODY paragraph matches the agreed text exactly."""
     paragraphs = [_flat(p).strip() for p in remembering.BODY.strip().split("\n\n")]
-    assert paragraphs[-1] == FINAL_PARAGRAPH
+    assert paragraphs[-2] == FINAL_PARAGRAPH
+    assert paragraphs[-1].startswith("Write quietly.")
 
 
 def test_save_criterion_ends_with_mentioned_in_passing_sentence() -> None:

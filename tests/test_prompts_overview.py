@@ -60,7 +60,7 @@ def test_overview_body_opens_without_restating_purpose() -> None:
     assert "You have persistent memory" not in body
 
 
-NAME_SENTENCE = "When you tell the user where something is stored, name its scope, area, and name."
+NAME_SENTENCE = "When the user asks where something is stored, name its scope, area, and name."
 
 
 def test_overview_body_second_sentence_names_scope_area_and_name() -> None:

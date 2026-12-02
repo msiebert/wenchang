@@ -76,6 +76,17 @@ def test_privacy_body_contains_phrase(phrase: str) -> None:
     assert phrase in _collapsed()
 
 
+def test_privacy_refusal_is_said_when_the_user_asked_to_keep_it() -> None:
+    """AIE-1445: after a refusal the agent continues the task and says it will not be kept
+    when the user asked to keep it; otherwise it may.
+    """
+    assert (
+        "Continue the task without it. If the user asked you to keep it, tell them it will not"
+        " be kept; otherwise you may."
+    ) in _collapsed()
+    assert "you may tell the user it will not be kept" not in _collapsed()
+
+
 def test_privacy_body_names_no_tools() -> None:
     """AIE-1054, US5.2: BODY names no tool and contains no backticks."""
     assert privacy.BODY.strip() != ""

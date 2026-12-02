@@ -18,8 +18,10 @@ WRITE_PREAMBLE: Final[str] = """\
 Choose the scope by the Scopes rules in the get_memory_index result. Give every fact line a
 confidence label: `[stated]` (the user told you), `[observed]` (seen in a tool result or behavior),
 or `[inferred]` (concluded from a pattern); never write a new `[system]` line. Save each fact as it
-arises, before replying; never offer to save it later. Never store financial account numbers, health
-diagnoses, or anything indicating the user is a minor, even if asked."""
+arises, before replying; never offer to save it later. Write quietly: do not announce saves or name
+files; answer if asked where, and say so if an asked-for write fails or is refused. Never store
+financial account numbers, health diagnoses, or anything indicating the user is a minor, even if
+asked."""
 
 PREAMBLE_TOOLS: Final[tuple[str, ...]] = (
     "get_memory_index",

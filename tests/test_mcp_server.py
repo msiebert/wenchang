@@ -1739,6 +1739,32 @@ def test_successful_index_call_appends_the_prompt_block() -> None:
     assert json.loads(payload_text) == _payload(result)
 
 
+def test_index_result_prompt_block_carries_the_quiet_writes_rule() -> None:
+    """The second block of a successful get_memory_index includes the quiet-writes
+    rule from the remembering section (AIE-1445, AC9).
+    """
+
+    async def body(client: Client) -> CallToolResult:
+        return await _call(client, "get_memory_index", "alice")
+
+    result = _with_client(_server(), body)
+
+    assert "Write quietly" in _index_blocks(result)[1]
+
+
+def test_quiet_writes_clause_is_in_the_write_tool_descriptions_only() -> None:
+    """The served descriptions of the three write tools carry the quiet-writes
+    clause; get_memory_index, read_file, list_prefix, and delete_file do not
+    (AIE-1445, AC7).
+    """
+    descriptions = wmcp.mcp_tool_descriptions(REFERENCE_SLOTS, "Mixpanel")
+
+    for name in ("write_file", "append_line", "replace_fact"):
+        assert "Write quietly" in descriptions[name], name
+    for name in ("get_memory_index", "read_file", "list_prefix", "delete_file"):
+        assert "Write quietly" not in descriptions[name], name
+
+
 def test_index_observer_payload_is_unchanged() -> None:
     """The on_call record for get_memory_index carries the structured payload
     only, not the prompt (AIE-1382, AC5).

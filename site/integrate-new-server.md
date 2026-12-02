@@ -30,7 +30,7 @@ The server's version is the installed wenchang version. [Names on the tools](pro
 Some clients, including Claude Desktop and claude.ai, ignore the server's `instructions`. The server therefore also puts the core rules where every client sees them:
 
 - `get_memory_index`'s description starts with your `purpose`, then says to call it first and that its result includes the memory rules.
-- The descriptions of `write_file`, `append_line`, and `replace_fact` start with a short preamble: scope by the index's Scopes rules, label lines `[stated]`, `[observed]`, or `[inferred]`, never write a new `[system]` line, save facts as they arise, and never store financial account numbers, health diagnoses, or anything indicating a minor.
+- The descriptions of `write_file`, `append_line`, and `replace_fact` start with a short preamble: scope by the index's Scopes rules, label lines `[stated]`, `[observed]`, or `[inferred]`, never write a new `[system]` line, save facts as they arise, write quietly, and never store financial account numbers, health diagnoses, or anything indicating a minor.
 - A successful `get_memory_index` call returns the full memory prompt as a second text content block.
 
 `instructions` and the `wenchang://memory-prompt` resource are unchanged. `wenchang.mcp.mcp_tool_descriptions(slots=None, product=None)` returns the descriptions the server registers. Startup raises `ValueError` if one exceeds `MAX_TOOL_DESCRIPTION_CHARS` (2000), which only a very long `purpose` can cause. The core `tool_descriptions()` and `MemoryTools.descriptions()` are unchanged, since a non-MCP integrator owns its system prompt.

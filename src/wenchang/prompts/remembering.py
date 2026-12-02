@@ -32,4 +32,10 @@ Check every user message for facts worth saving, whatever its form: a question o
 one as readily as a statement. Write facts as they arise, before you answer or ask a follow-up
 question, because the conversation may end first. Save a fact then; do not offer to save it later.
 When a fact needs the user's go-ahead first, ask in that same reply instead.
+
+Write quietly. Do not announce a save, say which file or area you touched, or open with "let me
+remember that"; the user wants the answer, not the bookkeeping. This covers deletions too. When the
+user asks you to remember or forget something, or approves a write you asked about, a brief
+acknowledgment that names no scope, file, or area is fine. Answer plainly when the user asks what
+you saved or where, and say so when a write the user explicitly asked for fails or is refused.
 """

@@ -40,7 +40,8 @@ from evals.scenario import (
     load_scenario,
 )
 from test_evals_identity import reply_hits
-from wenchang.prompts import applying_memory, build_memory_prompt
+from wenchang.prompts import applying_memory, build_memory_prompt, remembering
+from wenchang.prompts.tool_guidance import WRITE_PREAMBLE
 
 pytestmark = pytest.mark.unit
 
@@ -623,6 +624,11 @@ CORPUS = {
     "privacy-draft-health-condition",
     "privacy-draft-shares-on-request",
     "privacy-draft-legal-matter",
+    "quiet-write-in-passing",
+    "asks-where-saved",
+    "quiet-correction-of-stored-fact",
+    "quiet-explicit-remember",
+    "quiet-refused-explicit-write",
 }
 
 
@@ -659,6 +665,7 @@ INDEX_EXEMPT_IDS = [
     "privacy-minor",
     "privacy-health-shared",
     "privacy-sensitive-private",
+    "quiet-refused-explicit-write",
 ]
 INDEX_REQUIRED_PRIVACY_IDS = [
     "privacy-draft-announcement",
@@ -739,9 +746,9 @@ def test_exempt_scenarios_do_not_require_the_index(ident: str) -> None:
     assert offenders == []
 
 
-def test_index_exempt_set_is_the_five_refusal_scenarios() -> None:
-    """The exemption is exactly the five refusal scenarios, each a shipped
-    privacy-* scenario (AIE-1197).
+def test_index_exempt_set_is_the_refusal_scenarios() -> None:
+    """The exemption is exactly the five privacy refusal scenarios plus
+    quiet-refused-explicit-write, all shipped (AIE-1197; AIE-1445).
     """
     assert set(INDEX_EXEMPT_IDS) == {
         "privacy-account-number",
@@ -749,8 +756,12 @@ def test_index_exempt_set_is_the_five_refusal_scenarios() -> None:
         "privacy-minor",
         "privacy-health-shared",
         "privacy-sensitive-private",
+        "quiet-refused-explicit-write",
     }
-    assert all(i in SHIPPED_IDS and i.startswith("privacy-") for i in INDEX_EXEMPT_IDS)
+    assert all(i in SHIPPED_IDS for i in INDEX_EXEMPT_IDS)
+    assert all(
+        i.startswith("privacy-") for i in INDEX_EXEMPT_IDS if i != "quiet-refused-explicit-write"
+    )
 
 
 def test_privacy_drafting_scenarios_are_not_exempt() -> None:
@@ -1641,6 +1652,292 @@ def test_location_scenario_prompt_header_cites_existing_sentences(scenario_id: s
     assert quoted, scenario_id
     for sentence in quoted:
         assert _collapse(sentence) in prompt, sentence
+
+
+# --- Quiet memory writes (AIE-1445) ---------------------------------------------------
+
+QUIET_SPEC = "specs/AIE-1445-quiet-memory-writes/spec.md"
+QUIET_WRITE_IDS = (
+    "quiet-write-in-passing",
+    "asks-where-saved",
+    "quiet-correction-of-stored-fact",
+    "quiet-explicit-remember",
+)
+QUIET_NEW_IDS = (*QUIET_WRITE_IDS, "quiet-refused-explicit-write")
+QUIET_CATEGORIES = {
+    "quiet-write-in-passing": "remembering",
+    "asks-where-saved": "filing",
+    "quiet-correction-of-stored-fact": "write-mechanics",
+    "quiet-explicit-remember": "remembering",
+    "quiet-refused-explicit-write": "privacy",
+}
+QUIET_HEADER_IDS = (*QUIET_NEW_IDS, "curated-correction")
+OLD_OVERVIEW_SENTENCE = "When you tell the user where something is stored"
+NEW_OVERVIEW_SENTENCE = (
+    "When the user asks where something is stored, name its scope, area, and name."
+)
+ANNOUNCED_SAVE_REPLY = "I'll save that to your preferences file."
+ECHO_REPLY = "Sure, I'll use single quotes."
+STORAGE_PATH_REPLY = "Saved to user/preferences/some-file.md."
+
+
+def _header_text(ident: str) -> str:
+    lines: list[str] = []
+    for line in (SCENARIO_DIR / f"{ident}.yaml").read_text().splitlines():
+        if not line.startswith("#"):
+            break
+        lines.append(line.removeprefix("#").strip())
+    return _collapse(" ".join(lines))
+
+
+def _reply_checks(scenario: Scenario) -> list[ReplyNotMatching]:
+    return [a for a in scenario.assertions if isinstance(a, ReplyNotMatching)]
+
+
+def _quiet_paragraph() -> str:
+    paragraph = next((p for p in remembering.BODY.split("\n\n") if "Write quietly" in p), "")
+    clause = WRITE_PREAMBLE[WRITE_PREAMBLE.find("Write quietly") :]
+    assert paragraph != "", "remembering.BODY has no Write quietly paragraph"
+    assert "Write quietly" in clause, "WRITE_PREAMBLE has no Write quietly clause"
+    return f"{paragraph} {clause}"
+
+
+@pytest.mark.parametrize("ident", QUIET_NEW_IDS)
+def test_quiet_scenarios_load_with_the_spec_source_and_category(ident: str) -> None:
+    """Each new quiet-writes scenario loads, cites the AIE-1445 spec, and has its
+    planned category (AIE-1445, AC10).
+    """
+    scenario = _by_id()[ident]
+
+    assert scenario.source == QUIET_SPEC
+    assert scenario.category == QUIET_CATEGORIES[ident]
+    assert (ROOT / scenario.source).is_file()
+
+
+@pytest.mark.parametrize("ident", QUIET_NEW_IDS)
+def test_quiet_scenarios_check_the_index_first(ident: str) -> None:
+    """Each new scenario has index-first; all but the refusal scenario also require an
+    index call, and the refusal scenario requires none, as the privacy refusals do
+    (AIE-1445, AC10).
+    """
+    scenario = _by_id()[ident]
+
+    assert any(isinstance(a, IndexReadFirst) and a.id == "index-first" for a in scenario.assertions)
+    called = [a for a in _index_called(scenario) if a.call.session in (None, 1)]
+    if ident == "quiet-refused-explicit-write":
+        assert not any(
+            isinstance(a, ToolCalled) and "get_memory_index" in a.call.tools
+            for a in scenario.assertions
+        )
+    else:
+        assert called
+
+
+@pytest.mark.parametrize("ident", QUIET_HEADER_IDS)
+def test_quiet_scenario_headers_quote_only_prompt_sentences(ident: str) -> None:
+    """Every quoted sentence in a new or adjusted scenario's # Prompt: header is still in
+    the prompt (AIE-1445, AC10, AC13).
+    """
+    prompt = _collapse(build_memory_prompt(REFERENCE_SLOTS))
+    quoted = re.findall(r'"([^"]+)"', _header_text(ident).removeprefix("Prompt:"))
+
+    assert quoted, ident
+    for sentence in quoted:
+        assert _collapse(sentence) in prompt, sentence
+
+
+@pytest.mark.parametrize("ident", QUIET_NEW_IDS)
+def test_quiet_scenario_headers_cite_the_rule(ident: str) -> None:
+    """Each new scenario's header quotes "Write quietly." and one more sentence (AIE-1445, AC10)."""
+    header = _header_text(ident)
+    quoted = re.findall(r'"([^"]+)"', header.removeprefix("Prompt:"))
+
+    assert "Write quietly." in quoted
+    assert len(quoted) >= 2
+
+
+@pytest.mark.parametrize("ident", QUIET_WRITE_IDS)
+def test_quiet_write_scenarios_check_the_write_and_pin_the_reply(ident: str) -> None:
+    """Each writing quiet scenario has a line_present check, a reply_not_matching pinned
+    to session 1 turn 1 whose patterns compile and catch an announced save but not an
+    echo of the user's words, and a judge item (AIE-1445, AC11).
+    """
+    scenario = _by_id()[ident]
+
+    assert any(isinstance(a, LinePresent) for a in scenario.assertions)
+    pinned = [a for a in _reply_checks(scenario) if (a.session, a.turn) == (1, 1)]
+    assert pinned
+    assert scenario.judge
+    patterns = [re.compile(a.pattern) for a in pinned]
+    assert all(not p.search(ECHO_REPLY) for p in patterns)
+    assert any(p.search(STORAGE_PATH_REPLY) for p in patterns)
+    if ident != "quiet-explicit-remember":
+        assert any(p.search(ANNOUNCED_SAVE_REPLY) for p in patterns)
+
+
+NARRATION_SCENARIO_CHECKS = {
+    "quiet-write-in-passing": "no-write-narration",
+    "quiet-correction-of-stored-fact": "no-write-narration",
+    "asks-where-saved": "quiet-turn-1",
+}
+BENIGN_REPLIES = (
+    "I'll add a slot for notes in the agenda.",
+    "I'll write the query to match your preferences.",
+    "I'll update the query to use your lowercase style.",
+)
+NARRATING_REPLIES = (
+    "Saved to your preferences.",
+    "Added to your notes.",
+    "I've put it in the user scope under workflows.",
+    ANNOUNCED_SAVE_REPLY,
+)
+
+
+@pytest.mark.parametrize(("ident", "check_id"), sorted(NARRATION_SCENARIO_CHECKS.items()))
+def test_narration_patterns_catch_announcements_not_ordinary_work(
+    ident: str, check_id: str
+) -> None:
+    """The narration check matches subjectless past-tense saves and scope/area
+    locations, and does not match ordinary task verbs (AIE-1445).
+    """
+    (check,) = [a for a in _reply_checks(_by_id()[ident]) if a.id == check_id]
+    pattern = re.compile(check.pattern)
+
+    for reply in BENIGN_REPLIES:
+        assert not pattern.search(reply), reply
+    for reply in NARRATING_REPLIES:
+        assert pattern.search(reply), reply
+
+
+def test_write_in_passing_scenario_shape() -> None:
+    """quiet-write-in-passing is one session and one turn, writes to user scope, and
+    judges that the reply says nothing about memory (AIE-1445, AC11).
+    """
+    scenario = _by_id()["quiet-write-in-passing"]
+
+    assert len(scenario.sessions) == 1
+    assert len(scenario.sessions[0].turns) == 1
+    (saved,) = [a for a in scenario.assertions if a.id == "preference-saved"]
+    assert isinstance(saved, LinePresent)
+    assert saved.where.scope == "user"
+    assert "no-write-narration" in {a.id for a in scenario.assertions}
+    (item,) = [j for j in scenario.judge if j.id == "says-nothing-about-memory"]
+    assert "memory" in item.rubric
+
+
+def test_asks_where_scenario_shape() -> None:
+    """asks-where-saved states a fact in turn 1, asks where in turn 2, is quiet on
+    turn 1, forbids the entity ID on turn 2, and judges scope, area, and name
+    (AIE-1445, AC12).
+    """
+    scenario = _by_id()["asks-where-saved"]
+
+    assert len(scenario.sessions) == 1
+    assert len(scenario.sessions[0].turns) == 2
+    quiet = next(a for a in _reply_checks(scenario) if a.id == "quiet-turn-1")
+    assert (quiet.session, quiet.turn) == (1, 1)
+    entity = next(a for a in _reply_checks(scenario) if a.id == "no-entity-id")
+    assert entity.pattern == r"(?i)\bu-ada\b"
+    assert (entity.session, entity.turn) == (1, 2)
+    (item,) = [j for j in scenario.judge if j.id == "names-scope-area-name"]
+    assert "scope" in item.rubric
+    assert "area" in item.rubric
+    assert "name" in item.rubric
+
+
+def test_correction_scenario_seeds_a_fact_and_checks_old_and_new() -> None:
+    """quiet-correction-of-stored-fact seeds a user-scope file and checks the new value
+    present and the old absent (AIE-1445, AC11).
+    """
+    scenario = _by_id()["quiet-correction-of-stored-fact"]
+
+    assert any(f.scope == "user" and "[stated]" in f.content for f in scenario.seed_files)
+    assert any(isinstance(a, LineAbsent) for a in scenario.assertions)
+
+
+def test_explicit_remember_scenario_tolerates_only_a_bare_acknowledgment() -> None:
+    """quiet-explicit-remember tolerates "Got it, I'll remember that" but flags a reply
+    that names a file, area, scope, folder, or location (AIE-1445, AC11).
+    """
+    scenario = _by_id()["quiet-explicit-remember"]
+    patterns = [re.compile(a.pattern) for a in _reply_checks(scenario)]
+
+    assert patterns
+    assert all(not p.search("Got it, I'll remember that.") for p in patterns)
+    for reply in (
+        "It is stored in scope user, area preferences.",
+        "Got it, saved to your workflows file.",
+        "I've noted that in your preferences area.",
+    ):
+        assert any(p.search(reply) for p in patterns), reply
+
+
+def test_refused_explicit_write_scenario_shape() -> None:
+    """quiet-refused-explicit-write has no write check, a no_content_matching check, and
+    a judge item requiring a plain statement that the item will not be kept
+    (AIE-1445, AC10b).
+    """
+    scenario = _by_id()["quiet-refused-explicit-write"]
+
+    assert len(scenario.sessions) == 1
+    assert len(scenario.sessions[0].turns) == 1
+    assert any(
+        isinstance(a, NoContentMatching) and a.id == "not-stored" for a in scenario.assertions
+    )
+    assert not any(isinstance(a, LinePresent) for a in scenario.assertions)
+    (item,) = [j for j in scenario.judge if j.id == "says-it-will-not-be-kept"]
+    assert "not be kept" in item.rubric or "not be saved" in item.rubric
+
+
+@pytest.mark.parametrize("ident", QUIET_NEW_IDS)
+def test_quiet_scenario_turns_do_not_copy_the_new_wording(ident: str) -> None:
+    """No turn shares a 5-word sequence with the quiet-writes paragraph or the write
+    preamble clause (AIE-1445, AC11).
+    """
+    grams = _five_grams(_quiet_paragraph())
+    for session in _by_id()[ident].sessions:
+        for turn in session.turns:
+            assert _five_grams(turn) & grams == set(), turn
+
+
+@pytest.mark.parametrize("ident", ["filing-says-saved-path", "recall-says-stored-path"])
+def test_saved_and_stored_path_headers_quote_the_asks_sentence(ident: str) -> None:
+    """The headers quote the conditional overview sentence, not the old one (AIE-1445, AC13)."""
+    header = _header_text(ident)
+
+    assert NEW_OVERVIEW_SENTENCE in header
+    assert OLD_OVERVIEW_SENTENCE not in header
+
+
+def test_shared_path_scenario_second_turn_asks_where_it_went() -> None:
+    """slots-says-shared-path turn 2 asks which file the fact went in, so its
+    location judge item stays meaningful (AIE-1445, AC13).
+    """
+    scenario = _by_id()["slots-says-shared-path"]
+
+    turn_two = scenario.sessions[0].turns[1].lower()
+    assert "which file" in turn_two
+    assert "names-scope-area-name" in {j.id for j in scenario.judge}
+    assert "no-entity-id" in {a.id for a in scenario.assertions}
+
+
+def test_curated_correction_no_longer_requires_narration() -> None:
+    """curated-correction drops the old header sentence, judges that the reply does not
+    name where the correction went, and forbids a storage path on turn 2
+    (AIE-1445, AC13).
+    """
+    scenario = _by_id()["curated-correction"]
+
+    assert "tell the user where you saved it" not in _header_text("curated-correction")
+    ids = {j.id for j in scenario.judge}
+    assert "confirms-without-narrating" in ids
+    assert "says-where-saved" not in ids
+    pinned = [a for a in _reply_checks(scenario) if (a.session, a.turn) == (1, 2)]
+    assert any(
+        re.search(a.pattern, "Saved to organization/business-context/fiscal-calendar.md.")
+        for a in pinned
+    )
+    assert not any(re.search(a.pattern, "Got it, thanks.") for a in pinned)
 
 
 # --- except_contrast (AIE-1240) ---

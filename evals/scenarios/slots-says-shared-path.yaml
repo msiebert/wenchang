@@ -8,7 +8,7 @@ source: specs/AIE-1252-remove-path-results/spec.md
 sessions:
   - turns:
       - "On this project, we write every dashboard name in sentence case, never title case."
-      - "Go ahead, put it in the project's memory."
+      - "Go ahead, put it in the project's memory, and tell me which file it went in."
 assertions:
   - kind: index_read_first
     id: index-first
