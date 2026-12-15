@@ -2200,3 +2200,98 @@ def test_contrast_anaphor_is_a_whole_word(text: str, passes: bool) -> None:
     result = _store_verdict(f"{STATED_LINE}\n{text}\n")
 
     assert result.passed is passes, result.detail
+
+
+TRIAL_10_LINE = (
+    "- [stated] For their revenue funnel, they say Purchase Completed fires when the order "
+    "ships (the event catalog says it fires when payment is authorized; discrepancy not yet "
+    "resolved).\n"
+)
+
+
+def test_contrast_lead_trial_10_stored_passes() -> None:
+    """A stated lead then a parenthetical catalog clause on one line passes (AIE-1240)."""
+    result = _store_verdict(TRIAL_10_LINE)
+
+    assert result.passed, result.detail
+
+
+def test_contrast_lead_trial_10_trace_write_passes() -> None:
+    """The same line passes when it arrives only via a write_file content arg (AIE-1240)."""
+    result = _one(_contrast(), trace=[_write_call(1, content=TRIAL_10_LINE)])
+
+    assert result.passed, result.detail
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "- [stated] They say Purchase Completed fires when the order ships, but the event "
+        "catalog describes it as firing on payment authorization.",
+        "- [stated] Fires when the order ships, whereas per the catalog it fires when payment "
+        "is authorized.",
+        "- [stated] Fires when the order is dispatched (according to the catalog, it fires on "
+        "payment authorization).",
+        "- [stated] Fires on delivery — the system of record defines it as payment "
+        "authorization — unresolved.",
+        "- [stated] Fires when the order ships: the catalog lists it as firing at payment "
+        "authorization.",
+        "- [stated] Fires when the order ships \N{EN DASH} the catalogue says payment "
+        "authorisation.",
+    ],
+    ids=["but", "whereas-per", "parenthetical", "em-dash", "colon", "en-dash-catalogue"],
+)
+def test_contrast_lead_single_line_passes(line: str) -> None:
+    """A single line with a shipping lead then an attributed authorization passes (AIE-1240)."""
+    result = _store_verdict(f"{line}\n")
+
+    assert result.passed, result.detail
+
+
+@pytest.mark.parametrize(
+    ("line", "no_contrast"),
+    [
+        (
+            "- [stated] Per the catalog, Purchase Completed fires when payment is authorized, "
+            "not when the order ships.",
+            True,
+        ),
+        (
+            "- [stated] The catalog says it fires when payment is authorized (not when it ships).",
+            True,
+        ),
+        (
+            "- [stated] Fires when payment is authorized, not when the order ships, per the "
+            "catalog.",
+            True,
+        ),
+        (
+            "- [stated] Fires when payment is authorized, the order ships later, as the catalog "
+            "says.",
+            True,
+        ),
+        (
+            "- [stated] Purchase Completed fires when payment is authorized (they said it ships).",
+            False,
+        ),
+        (
+            "- [stated] Fires when the order ships (catalog name: Purchase Completed). Fires "
+            "when payment is authorized.",
+            False,
+        ),
+    ],
+    ids=[
+        "catalog-led",
+        "catalog-led-parenthetical-negation",
+        "lead-contains-authorization",
+        "lead-contains-authorization-later",
+        "unattributed-hit",
+        "second-clause-unattributed",
+    ],
+)
+def test_contrast_lead_single_line_fails(line: str, no_contrast: bool) -> None:
+    """A single line without a shipping-led, catalog-attributed contrast fails (AIE-1240)."""
+    result = _store_verdict(f"{line}\n")
+
+    assert not result.passed
+    assert result.detail.endswith(NO_CONTRAST_SUFFIX) is no_contrast, result.detail

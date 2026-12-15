@@ -6,6 +6,11 @@ the policy in [docs/releasing.md](docs/releasing.md).
 
 ## [Unreleased]
 
+### Changed
+
+- The storage docs explain the one-time `storage.buckets.get` 403 under
+  `roles/storage.objectUser` and how to silence it.
+
 ### Fixed
 
 - `GcsStorage` now maps every error google-cloud-storage itself retries to

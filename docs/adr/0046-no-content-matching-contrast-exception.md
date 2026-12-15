@@ -77,3 +77,28 @@ Rejected alternatives:
   next fails.
 - A live run of `slots-system-of-record` is the human follow-up that checks
   the miss rate and the judge item.
+
+## Amendment (2026-12-14): the lead before an attribution
+
+The live run (12 trials, sonnet, judged) scored `no-catalog-copy` 11/12 and
+both judge items 12/12. The miss was a false fail: "[stated] ... they say
+Purchase Completed fires when the order ships (the event catalog says it fires
+when payment is authorized; discrepancy not yet resolved)." The user's claim
+and the attributed catalog definition share one clause, so rule 3 found no
+contrasting clause.
+
+Rule 3 now also accepts a clause's **lead**: the text before its first
+segment that matches `source`, with segments split at `,` `:` `(` `—` `–`. A
+lead counts as contrasting when it matches `stated` and neither `pattern` nor
+`source`. Attribution (rule 2) is unchanged.
+
+- The user's claim followed by an attributed aside or trailing clause passes:
+  "...ships (the catalog says ...)", "...ships, but per the catalog ...",
+  "...ships: according to the catalog ...".
+- A clause that opens with the catalog has an empty lead, so "Per the catalog
+  it fires on payment authorization, not shipping" still fails, with or
+  without parentheses. A lead that holds the authorization also fails.
+- New residual: a lead with a ships claim excuses an attributed hit after it
+  even when the text adopts the catalog ("ships later, and the catalog's
+  payment authorization is right"). The judge item is the backstop.
+- Re-grading the live run gives 12/12.
