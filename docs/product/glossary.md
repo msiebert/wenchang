@@ -160,6 +160,12 @@ Terms as used throughout wenchang and its spec.
   the transport sees it. Framework-agnostic: a host adapter mounts the
   tools and renders results and errors with `render_result` /
   `render_error`.
+- **Tool-name mapping** — the `tool_names` mapping from a tool's default
+  name to the name an adopter registers it under. The library's
+  model-facing text (tool descriptions, the memory prompt, error messages)
+  names tools by default name and is rendered through the mapping, so it
+  names the tools as registered. `tool_prefix` is shorthand for a uniform
+  `{prefix}_{name}` mapping (`tool_names.prefixed_tool_names`).
 - **Session binding** — resolving the caller's identity once, at session
   start, with `tools.bind_tools`, which returns that session's
   `MemoryTools`. It is the only place credentials pass through the tool

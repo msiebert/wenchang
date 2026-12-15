@@ -6,6 +6,25 @@ the policy in [docs/releasing.md](docs/releasing.md).
 
 ## [Unreleased]
 
+### Added
+
+- `tool_names`, an optional mapping from default tool name to the name an
+  adopter registers it under (for example `{"read_file": "memory_read_file"}`),
+  accepted keyword-only by `build_memory_prompt`, `memory_instructions`,
+  `tool_descriptions`, `mcp_tool_descriptions`, `tool_schemas`, `bind_tools`,
+  `render_error`, `register_memory_tools`, and `build_server`. Unmapped tools
+  keep their names. Every tool name in the library's prompt text, descriptions,
+  and error guidance is rendered with the mapping; slot text and `product` are
+  never rewritten. `ToolSchema.name` and, when `bind_tools` has a mapping,
+  `ToolCallRecord.tool` carry the mapped name. Unknown keys, invalid names, and
+  two tools sharing a name raise `ValueError`.
+- The `wenchang.tool_names` module: `TOOL_NAMES`, `TOOL_NAME_RULE`,
+  `TOOL_PREFIX_RULE`, `resolve_tool_names`, `render_tool_names`, and
+  `prefixed_tool_names(prefix)`.
+- `register_memory_tools` logs a warning when `prompt` still names a renamed
+  tool by its default name. Build it with
+  `memory_instructions(slots, tool_names=...)`.
+
 ### Changed
 
 - **Breaking:** wenchang now requires `google-cloud-storage>=3.14.1` (was
@@ -36,6 +55,14 @@ the policy in [docs/releasing.md](docs/releasing.md).
 - `metadata_from_map` now raises `MetadataFormatError` for alias or source
   JSON that `json.loads` rejects without a decode error (too deeply nested,
   or an integer over the digit limit).
+- `tool_prefix` is now shorthand for `tool_names=prefixed_tool_names(prefix)`.
+  With a prefix, the tool descriptions, the `build_server` prompt, and error
+  messages name the prefixed tools instead of the default names. Adopters that
+  pass `tool_prefix` to `register_memory_tools` should build their prompt with
+  `memory_instructions(slots, tool_names=prefixed_tool_names(prefix))`.
+  Passing both `tool_prefix` and `tool_names` raises `ValueError`.
+- The 2000-character tool description limit is measured on the text with
+  renamed tools.
 
 ### Fixed
 

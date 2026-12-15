@@ -148,6 +148,7 @@ server = build_server(
     source="my-surface",
     product="Mixpanel",
     tool_prefix="mixpanel",  # optional: tools become mixpanel_read_file, ...
+    # or tool_names={"read_file": "recall", ...} to name each tool (not both)
 )
 server.run("stdio")  # or serve it over HTTP with mcp
 ```

@@ -5,6 +5,7 @@ from types import MappingProxyType
 from typing import Final
 
 from wenchang.prompts.slots import PromptSlots
+from wenchang.tool_names import render_tool_names, resolve_tool_names
 
 GET_MEMORY_INDEX_CALL_FIRST: Final[str] = """\
 When that applies, call this first in the conversation, before answering from memory or writing to
@@ -31,13 +32,20 @@ PREAMBLE_TOOLS: Final[tuple[str, ...]] = (
 )
 
 
-def tool_preambles(slots: PromptSlots | None) -> Mapping[str, str]:
-    """Preamble text by tool name, for the tools in PREAMBLE_TOOLS only. Read-only."""
-    index = (
-        GET_MEMORY_INDEX_GENERIC
-        if slots is None
-        else f"{slots.purpose} {GET_MEMORY_INDEX_CALL_FIRST}"
-    )
+def tool_preambles(
+    slots: PromptSlots | None, *, tool_names: Mapping[str, str] | None = None
+) -> Mapping[str, str]:
+    """Preamble text by default tool name, for the tools in PREAMBLE_TOOLS only. Read-only.
+
+    The library's text names tools by their mapped names; slots.purpose is
+    inserted unchanged.
+    """
+    names = resolve_tool_names(tool_names)
+    write = render_tool_names(WRITE_PREAMBLE, names)
+    if slots is None:
+        index = render_tool_names(GET_MEMORY_INDEX_GENERIC, names)
+    else:
+        index = f"{slots.purpose} {render_tool_names(GET_MEMORY_INDEX_CALL_FIRST, names)}"
     return MappingProxyType(
-        {name: index if name == "get_memory_index" else WRITE_PREAMBLE for name in PREAMBLE_TOOLS}
+        {name: index if name == "get_memory_index" else write for name in PREAMBLE_TOOLS}
     )

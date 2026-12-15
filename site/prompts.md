@@ -316,10 +316,11 @@ the user says it is wrong, correct it as the curated-content section describes.
 
 ## Names on the tools
 
-Three arguments name your deployment. `build_server` and `register_memory_tools` take all three; without MCP, `bind_tools` takes `product` and `source`, and `tool_schemas` takes `product`.
+Four arguments name your deployment. `build_server` and `register_memory_tools` take all four; without MCP, `bind_tools` takes `product`, `tool_names`, and `source`, and `tool_schemas` takes `product` and `tool_names`.
 
 - **`product`** (optional) puts your product's name in the first line of each tool description, so each tool says whose memory it is. With `product="Inkwell"`, `append_line` begins "Add one fact line to the end of an existing Inkwell memory file." Without it, descriptions are the tools' docstrings. It must be one non-empty line.
-- **`tool_prefix`** (optional) registers the tools as `{tool_prefix}_get_memory_index`, `{tool_prefix}_read_file`, and so on. Use it if the server already has tools with those names, or if one server hosts several memories. It must be 1 to 64 letters, digits, `_` or `-`, starting and ending with a letter or digit.
+- **`tool_prefix`** (optional) registers the tools as `{tool_prefix}_get_memory_index`, `{tool_prefix}_read_file`, and so on. Use it if the server already has tools with those names, or if one server hosts several memories. It must be 1 to 64 letters, digits, `_` or `-`, starting and ending with a letter or digit. It is shorthand for `tool_names=prefixed_tool_names(tool_prefix)`, so the prompt, descriptions, and error messages name the prefixed tools.
+- **`tool_names`** (optional) maps default tool names to the names you register, such as `{"read_file": "memory_read_file"}`; tools you leave out keep their names. Use it to rename only some tools or to give each its own name. Each name follows the `tool_prefix` rule, and two tools cannot share one. Every tool name in the library's prompt text, descriptions, and error guidance is rendered with the mapping; your slot text and `product` are never rewritten, so write your own text with the names you chose. Pass the same mapping to `memory_instructions` or `build_memory_prompt`. Passing both `tool_prefix` and `tool_names` raises `ValueError`.
 - **`source`** (required) is the surface name written to each file's `sources` metadata. It does not appear in the prompt.
 
 Next: [Identity and multi-tenant auth](identity.md).

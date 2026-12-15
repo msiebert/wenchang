@@ -90,6 +90,7 @@ ALLOWED_WENCHANG_IMPORTS = frozenset(
         "wenchang.observer",
         "wenchang.paths",
         "wenchang.scope",
+        "wenchang.tool_names",
         "wenchang.transport",
         "wenchang.version_token",
     }

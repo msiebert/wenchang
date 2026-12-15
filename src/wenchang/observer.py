@@ -23,8 +23,8 @@ class ToolCallRecord:
     The fields depend on the entry point, MCP (wenchang.mcp) or direct
     (bind_tools / MemoryTools):
 
-    - tool: MCP, the registered name, prefix included; direct, the bare
-      method name.
+    - tool: MCP, the registered name (mapped or prefixed); direct, the tool's
+      mapped name if tool_names is set, else the bare method name.
     - arguments: MCP, what the wrapper received; direct, every parameter by
       name, defaults filled.
     - result: MCP, a copy of the structured_content payload; direct,

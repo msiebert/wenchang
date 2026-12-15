@@ -4,7 +4,7 @@ Version 0.3.0. Everything here is taken from the source: the tool layer (`wencha
 
 ## Tools
 
-Seven tools. With `tool_prefix` set, each is registered as `{tool_prefix}_{name}`. All results are JSON objects; all failures are rendered as described under [errors](#errors). In every tool, `scope`, `area`, and `name` are strings, and `expected_version` is a string (the `version` from a prior result).
+Seven tools. With `tool_prefix` set, each is registered as `{tool_prefix}_{name}`; with `tool_names` set, each is registered under the name you map it to (see [Names on the tools](prompts.md#naming)). The names below are the defaults. All results are JSON objects; all failures are rendered as described under [errors](#errors). In every tool, `scope`, `area`, and `name` are strings, and `expected_version` is a string (the `version` from a prior result).
 
 Common file object. `read_file` returns it whole; only `read_file` carries `content`. `write_file`, `append_line`, and `replace_fact` return it without `content` on success, like an index entry:
 
@@ -130,11 +130,11 @@ Returns `{"ok": true}`. Errors: `VersionConflictError`, `NotFoundError`, `Restri
 
 `wenchang.schemas` (in the base package) describes each tool for frameworks other than MCP:
 
-- `tool_schemas(product=None) -> Mapping[str, ToolSchema]`: one read-only entry per tool, in `wenchang.tools.TOOL_NAMES` order.
-- `ToolSchema`: `name`, `description`, `input`, `output`, and `error`, the last three JSON Schema draft 2020-12 dicts.
+- `tool_schemas(product=None, *, tool_names=None) -> Mapping[str, ToolSchema]`: one read-only entry per tool, in `wenchang.tools.TOOL_NAMES` order. The keys are always the default names.
+- `ToolSchema`: `name` (the tool's name, the mapped name when `tool_names` is given), `description`, `input`, `output`, and `error`, the last three JSON Schema draft 2020-12 dicts.
 - `error_schema() -> dict`: the schema shared by every `render_error` payload.
 
-`wenchang.tools.tool_descriptions(product=None) -> Mapping[str, str]` returns each tool's description by name, in `TOOL_NAMES` order, without binding a session. With `product`, each first line names it. It is the same text as `ToolSchema.description` and `MemoryTools.descriptions()`.
+`wenchang.tools.tool_descriptions(product=None, *, tool_names=None) -> Mapping[str, str]` returns each tool's description by default name, in `TOOL_NAMES` order, without binding a session. With `product`, each first line names it. With `tool_names`, every tool name in the text is the mapped one. It is the same text as `ToolSchema.description` and `MemoryTools.descriptions()`.
 
 [Tool schemas](integrate-without-mcp.md#schemas) explains each field and how to register the tools with them.
 
@@ -151,11 +151,23 @@ The server exposes the assembled memory prompt as an MCP resource:
 
 Clients that drop server `instructions` can read the resource instead. Over MCP, a successful `get_memory_index` call also returns the same prompt as a second text content block.
 
-`wenchang.mcp.mcp_tool_descriptions(slots=None, product=None) -> Mapping[str, str]` returns the tool descriptions the MCP server registers: the core descriptions plus the guidance preamble (see [Where the guidance goes](integrate-new-server.md#guidance)). With `slots`, `get_memory_index` starts with `slots.purpose`. `wenchang.mcp.MAX_TOOL_DESCRIPTION_CHARS` is 2000; `build_server` and `register_memory_tools` raise `ValueError` at startup if a description exceeds it. `register_memory_tools` takes an optional `slots` keyword for this. The prompt is markdown with `##` headings and no H1; see [Customizing the prompts](prompts.md#fixed) for its sections.
+`wenchang.mcp.mcp_tool_descriptions(slots=None, product=None, *, tool_names=None) -> Mapping[str, str]` returns the tool descriptions the MCP server registers: the core descriptions plus the guidance preamble (see [Where the guidance goes](integrate-new-server.md#guidance)). With `slots`, `get_memory_index` starts with `slots.purpose`. `wenchang.mcp.MAX_TOOL_DESCRIPTION_CHARS` is 2000, measured on the text with renamed tools; `build_server` and `register_memory_tools` raise `ValueError` at startup if a description exceeds it. `register_memory_tools` takes an optional `slots` keyword for this. The prompt is markdown with `##` headings and no H1; see [Customizing the prompts](prompts.md#fixed) for its sections.
+
+## Tool names
+
+`wenchang.tool_names` holds the tool-name mapping used by every function that takes `tool_names`:
+
+- `TOOL_NAMES`: the seven default names, in order.
+- `TOOL_NAME_RULE` and `TOOL_PREFIX_RULE`: the rule text in the `ValueError` messages. A name or prefix is 1 to 64 letters, digits, `_` or `-`, starting and ending with a letter or digit.
+- `resolve_tool_names(tool_names) -> Mapping[str, str]`: validates a mapping keyed by default name and returns every tool's name, read-only, in `TOOL_NAMES` order. Unmapped tools keep their default names. It raises `ValueError` for an unknown key, an invalid name, or two tools sharing a name.
+- `prefixed_tool_names(prefix) -> Mapping[str, str]`: every tool as `{prefix}_{name}`. `tool_prefix` is shorthand for this mapping.
+- `render_tool_names(text, tool_names=None) -> str`: replaces each default tool name in `text` with its mapped name.
+
+Passing both `tool_prefix` and `tool_names` raises `ValueError`. Adopter text, such as slot values and `product`, is never rewritten.
 
 ## Errors
 
-Every failure renders through `render_error`. Over MCP it is the payload of an error result (`isError` true); without MCP you call `render_error` yourself. The payload has this shape:
+Every failure renders through `render_error`. Over MCP it is the payload of an error result (`isError` true); without MCP you call `render_error` yourself (`render_error(exc, *, tool_names=None)`; with `tool_names`, the guidance in `message` names your tools). The payload has this shape:
 
 ```json
 {
@@ -288,7 +300,7 @@ An `on_call` observer receives a `wenchang.observer.ToolCallRecord` (re-exported
 
 | Field | MCP | Direct call |
 | --- | --- | --- |
-| `tool` | Registered tool name, prefix included. | Bare method name, such as `read_file`. |
+| `tool` | Registered tool name, prefix included. | Method name, such as `read_file`; the mapped name when `bind_tools` has `tool_names`. |
 | `arguments` | The arguments the wrapper received. | Every parameter by name, defaults filled. |
 | `result` | A copy of the payload sent to the client. | `render_result` of the return value, or `render_error` of the raised error. |
 | `is_error` | Whether `result` is a rendered error. | Same. |
