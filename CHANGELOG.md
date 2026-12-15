@@ -11,6 +11,16 @@ the policy in [docs/releasing.md](docs/releasing.md).
 - The storage docs explain the one-time `storage.buckets.get` 403 under
   `roles/storage.objectUser` and how to silence it.
 
+### Fixed
+
+- `GcsStorage` now maps every error google-cloud-storage itself retries to
+  `BackendUnavailableError`, so the agent sees a `transient` error instead of
+  an `internal` one. That adds dropped or reset connections, truncated
+  responses, TLS and pool errors, a google-auth `TransportError` wrapping one
+  of those, and an `InvalidResponse` or API error with 408, 429, 500, 502,
+  503, or 504. Timeouts are reason `timeout`, the rest `unavailable`. Other
+  errors, such as a 403, still propagate as `internal`.
+
 ## [0.3.0] - 2026-12-01
 
 ### Changed

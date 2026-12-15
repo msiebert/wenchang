@@ -201,7 +201,7 @@ wenchang has no timeout or retry setting of its own. `GcsStorage` calls google-c
 
 - **`get` retries a generation race.** It reads the object's metadata, then downloads the body only if the generation is unchanged. If the object was replaced or deleted in between, it starts over, up to 3 attempts, then raises `BackendUnavailableError`.
 - **Timeout.** Each GCS request uses google-cloud-storage's default timeout, 60 seconds.
-- **Retries.** google-cloud-storage retries 408, 429, 500, 502, 503, and 504 responses and connection errors, backing off from 1 second, doubling up to 60 seconds between tries, for at most 120 seconds. Which calls it retries depends on its major version. wenchang requires `google-cloud-storage>=2.18`, and its lockfile installs 3.14.1.
+- **Retries.** google-cloud-storage retries 408, 429, 500, 502, 503, and 504 responses and connection, protocol, and transport errors (dropped or reset connections, truncated responses, TLS and timeout failures), backing off from 1 second, doubling up to 60 seconds between tries, for at most 120 seconds. Which calls it retries depends on its major version. wenchang requires `google-cloud-storage>=2.18`, and its lockfile installs 3.14.1.
 
 | Storage call | GCS request | google-cloud-storage 3.x | 2.x |
 | --- | --- | --- | --- |
@@ -215,7 +215,7 @@ wenchang has no timeout or retry setting of its own. `GcsStorage` calls google-c
 How a failure reaches the agent:
 
 - **A retried call that keeps failing** raises google-cloud-storage's `google.api_core.exceptions.RetryError` once the 120-second budget runs out. `GcsStorage` maps it to `BackendUnavailableError`, reason `timeout`, so the agent sees a `transient` error and is told to retry later.
-- **A timeout (including a bare 408), connection error, or 429, 500, 502, 503, or 504 on a call that is not retried** (an unconditional `put` under google-cloud-storage 2.x) is mapped to `BackendUnavailableError`, reason `timeout` or `unavailable`, which the agent sees as `transient`. So is a `get` that loses the generation race 3 times.
+- **Any error google-cloud-storage would retry, on a call that is not retried** (an unconditional `put` under google-cloud-storage 2.x) is mapped to `BackendUnavailableError`, reason `timeout` or `unavailable`, which the agent sees as `transient`. Timeouts (408, 504, timeout errors) are `timeout`; the rest are `unavailable`. So is a `get` that loses the generation race 3 times.
 - **A failed generation precondition** is not an error here: it becomes the store's `VersionConflictError`, or is skipped by purge.
 - **Anything else**, such as a 403 from missing permissions, propagates unchanged and is an `internal` error.
 

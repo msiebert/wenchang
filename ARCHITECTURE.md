@@ -156,10 +156,14 @@ planned piece.
   `tests/integration/test_storage_gcs_threads.py`. The constructor
   builds the client's HTTP session up front. Caveats:
   `site-src/integrate-without-mcp.md#threads` and ADR 0027 decision 7.
-  `GcsStorage` is the only module that imports `google.cloud`; it maps
-  client timeouts (including exhausted client retries and HTTP 408) and
-  server/connection unavailability to
-  `BackendUnavailableError`, and pins each `get` to the generation
+  `GcsStorage` is the only module that imports `google.*`, `requests`, or
+  `urllib3`; it maps client timeouts (including exhausted client retries and
+  HTTP 408) and server/connection unavailability to
+  `BackendUnavailableError`. The mapping mirrors google-cloud-storage's own
+  retry predicate: everything that library retries is
+  `BackendUnavailableError`, anything else propagates unchanged
+  ([ADR 0055](docs/adr/0055-transient-error-mapping-mirrors-gcs-retry-predicate.md)).
+  It also pins each `get` to the generation
   `get_blob` fetched so content and metadata always come from the same
   write, retrying on a generation race. `put` is unconditional in every
   implementation. `put_if_version(key, data, metadata, expected)` is the
