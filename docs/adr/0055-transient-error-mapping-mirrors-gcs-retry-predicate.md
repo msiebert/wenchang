@@ -111,3 +111,8 @@ Alternatives rejected:
 **Note (2026-12-15, AIE-1330).** wenchang requires
 `google-cloud-storage>=3.14.1`, so the 2.x cases above no longer apply. The
 base-class `InvalidResponse` import still covers 3.x.
+
+**Note (2026-12-15, AIE-1328).** `google-auth>=2.26.1`,
+`google-resumable-media>=2.7.2` and `urllib3>=1.26` are now declared in
+`pyproject.toml`, with the floors google-cloud-storage 3.14.1 and `requests`
+require, so the transitive-dependency consequence above no longer applies.

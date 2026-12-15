@@ -6,7 +6,10 @@ readme = "README.md"
 requires-python = ">=3.11"
 license = { text = "MIT" }
 dependencies = [
+    "google-auth>=2.26.1",
     "google-cloud-storage>=3.14.1",
+    "google-resumable-media>=2.7.2",
+    "urllib3>=1.26",
 ]
 
 [project.optional-dependencies]
