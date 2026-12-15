@@ -98,8 +98,12 @@ planned piece.
   keeping non-fact lines verbatim. `FileMetadata` (description, aliases,
   sources, last-updated) with `metadata_to_map` / `metadata_from_map`
   converting to and from the flat string map stored as GCS custom object
-  metadata; malformed input raises `MetadataFormatError`. See
-  [ADR 0006](docs/adr/0006-file-format-and-metadata-encoding.md).
+  metadata; malformed input raises `MetadataFormatError`, including a
+  `RecursionError` or `ValueError` from `json.loads` of `aliases` or
+  `sources` (deeply nested arrays, an integer over the digit limit), so such
+  files are unreadable rather than crashing. See
+  [ADR 0006](docs/adr/0006-file-format-and-metadata-encoding.md) and
+  [ADR 0052](docs/adr/0052-unreadable-files-in-list-and-index-results.md).
 - **paths** — `is_valid_path(path)`, a syntactic check for
   `{scope}/{entity_id}/{area}/{name}.md`: exactly four non-empty segments,
   none `.` or `..`, none containing a backslash or a Unicode control
@@ -352,9 +356,14 @@ planned piece.
   whether a key remains after the page; `ListPage.next_cursor` is `None`
   iff none does. A key under the prefix that isn't a well-formed memory
   path is skipped, so a page can hold fewer than `list_page_size` entries
-  while `next_cursor` is still non-`None`; corrupt metadata on a
-  well-formed key raises `MetadataFormatError`, and
-  `BackendUnavailableError` propagates, exactly as in `read_file`. A
+  while `next_cursor` is still non-`None`. A well-formed key whose metadata
+  fails `metadata_from_map`, or whose entry fails `index_entry_bytes` (a
+  `last-updated` that overflows on UTC render), is omitted from `entries`
+  and its path goes in `ListPage.unreadable` (ascending, a third field
+  defaulting to `()`); it counts toward the page size, cursors are
+  unchanged, and each skip is logged (below). `list_prefix` does not raise
+  `MetadataFormatError` for listed files; `BackendUnavailableError`
+  propagates. A
   `ListCursor` is an opaque, URL-safe-base64 encoding of the last key
   examined, validated on decode against the `prefix` it's passed with; a
   malformed cursor or one issued for a different prefix raises `ValueError`.
@@ -431,10 +440,10 @@ planned piece.
   it drains every page under `build_prefix(scope, entity_id)` through the
   base method `MemoryStore.list_prefix(self, prefix, cursor)`, looping
   until `next_cursor is None` and never stopping on an empty page, so
-  malformed keys are skipped and corrupt metadata or
-  `BackendUnavailableError` propagates unwrapped exactly as in
-  `list_prefix`, and a subclass override of `list_prefix` cannot change
-  the index. The merged entries are sorted by: `system/` areas across all
+  malformed keys are skipped, unreadable files are collected as in
+  `list_prefix`, and `BackendUnavailableError` propagates unwrapped. The
+  drain calls an unlogged base-class page method, so a subclass override of
+  `list_prefix` cannot change the index and no skip is logged twice. The merged entries are sorted by: `system/` areas across all
   scopes first, decided only by `parse_path(path).area ==
   INDEX_SYSTEM_AREA` (a `core`-local `Final` equal to `"system"`, pinned
   equal to `scope.SYSTEM_AREA` by a test, since `core` must not import
@@ -445,15 +454,25 @@ planned piece.
   ignored); within a tier by `last-updated`, most recent first, keyed on
   the exact integer microsecond offset from the Unix epoch rather than a
   float timestamp; then by path ascending, so the order is total. It sizes
-  every ordered entry with `index_entry_bytes` before including any, so an
-  unrenderable entry raises `MetadataFormatError` whether or not it would
-  fall under the cap. It then includes entries in that order while the running total of
+  every ordered entry with `index_entry_bytes` before including any; an
+  entry whose sizing raises `MetadataFormatError` (a cached listing can
+  hold one) moves to `unreadable` whether or not it would fall under the
+  cap. It then includes entries in that order while the running total of
   `index_entry_bytes` stays `<= index_max_bytes` (the cap is inclusive)
   and stops at the first entry that does not fit, never skipping ahead to
   a smaller one, so `entries` is an exact prefix of the full order.
   Everything from that entry on is counted per area prefix
   (`build_prefix(scope, entity_id, area)`) into `capped`, sorted by prefix
   string; the `capped` section's own size is not charged to the budget.
+  `MemoryIndex.unreadable` holds every unreadable path under the scope map,
+  sorted ascending by full path, without duplicates, outside the byte
+  budget, never in `entries` or `capped`, and always in full (bounded in
+  practice by `max_files_per_entity` times the scopes, unbounded if the cap
+  is `None`). Unreadable files count toward `max_files_per_entity`. Per
+  call, one WARNING on `wenchang.core` is logged per unreadable file
+  (cache hits included), naming the scope, the exception type, and the
+  `MetadataFormatError.key` when known, never the entity ID, area, or name;
+  a cache-hit warning names no key.
   `index_entry_bytes(entry) -> int` is the public, sole cost rule: the
   UTF-8 length of `entry.path`, plus every key and value of the canonical
   rendering `metadata_to_map(entry.metadata)`, plus `entry.version`, all
@@ -464,7 +483,8 @@ planned piece.
   and not any tool's rendering. An `OverflowError` from re-rendering an
   extreme `last-updated` (e.g. `0001-01-01T00:00:00+05:00`, which
   `metadata_from_map` accepts but cannot be converted to UTC) is raised as
-  `MetadataFormatError("last-updated", ...)`. Like listing, the index is
+  `MetadataFormatError("last-updated", ...)`, which makes the file
+  unreadable. Like listing, the index is
   not a snapshot. With an `index_cache`, argument validation and the
   empty-map shortcut run first, with no cache call; then each `(scope,
   entity_id)`'s drained listing is cached separately, and ordering, sizing,
@@ -474,11 +494,18 @@ planned piece.
   `{key_prefix}v1:listing:{scope}/{entity_id}`: it reads the token (or sets
   a fresh random one) *before* listing, uses the cached listing only if it
   decodes and its tag equals that token, and otherwise drains storage and
-  stores the listing (versioned, opaque JSON) tagged with that token. A
-  value that fails to decode (bad JSON or shape, a naive `last_updated`, a
-  path that is invalid, outside the entity's prefix, or repeated, or the
-  tombstone) is a miss. A `MetadataFormatError` or `BackendUnavailableError`
-  while listing propagates and stores nothing. Every
+  stores the listing (versioned, opaque JSON) tagged with that token. The
+  listing JSON is `{"token", "entries", "unreadable"}`; the key version
+  stays `v1`, and an absent `"unreadable"` decodes as `()` (older versions
+  never cached corrupt metadata). A value that fails to decode (bad JSON or
+  shape, a naive `last_updated`, a path that is invalid, outside the
+  entity's prefix, or repeated, an `"unreadable"` that is not a list of
+  distinct valid in-prefix `str` paths outside `entries`, or the
+  tombstone) is a miss. A `BackendUnavailableError` while listing
+  propagates and stores nothing. An older reader of a newer listing omits
+  the unreadable files until invalidation or `ttl`; stale listings are never
+  served. A repair made through `Storage.put` needs `invalidate_index` to be
+  seen. Every
   `put_if_version`/`delete_if_version` call in `write_file`, `append_line`,
   `replace_fact` (each attempt), and `delete_file` is followed, in a
   `finally`, by replacing that entity's token with a fresh random one, so
@@ -498,8 +525,9 @@ planned piece.
   remaining delete race, and `ttl` guidance. The two index value types:
   `CappedPrefix(prefix, omitted)` is a frozen value naming a prefix the
   index could not return in full and how many files under it were left
-  out. `MemoryIndex(entries=(), capped=())` is a frozen value holding
-  `entries: tuple[FileEntry, ...]` and `capped: tuple[CappedPrefix, ...]`;
+  out. `MemoryIndex(entries=(), capped=(), unreadable=())` is a frozen value holding
+  `entries: tuple[FileEntry, ...]`, `capped: tuple[CappedPrefix, ...]`, and
+  `unreadable: tuple[str, ...]`;
   `MemoryIndex()` is the empty index. `entries` is taken as already in load
   order — `system/` areas across all scopes first, then the remaining
   scopes in the configured priority order (or as one tier if none is
@@ -516,13 +544,17 @@ planned piece.
   lying `__le__` cannot store a non-positive count; a prefix failing
   `is_valid_prefix` or `omitted <= 0` raises `ValueError`. `MemoryIndex`
   requires exact types throughout: a field whose type is not exactly
-  `tuple` (a `list` or a `tuple` subclass) raises `TypeError`, as does any
-  member whose type is not exactly `FileEntry` or `CappedPrefix`
+  `tuple` (a `list` or a `tuple` subclass) raises `TypeError("entries,
+  capped, and unreadable must be exact tuples")`, as does any
+  member whose type is not exactly `FileEntry`, `CappedPrefix`, or `str`
   respectively (`type(x) is ...`), so subclasses are rejected rather than
   normalized, since a subclass could lie through `__iter__`,
   `__getattribute__`, `__eq__`, or `__hash__` and defeat the duplicate
   checks or equality; two entries sharing a `path` or two capped members
-  sharing a `prefix` then raise `ValueError`. Only the two `CappedPrefix`
+  sharing a `prefix` then raise `ValueError`; an `unreadable` member that is
+  not a valid memory path, is repeated, or equals an entry's path raises
+  `ValueError`, while sort order is not enforced (core produces it sorted
+  and the conformance suite checks it). Only the two `CappedPrefix`
   scalars use real-type checks plus normalization. Member contents are not
   validated beyond that (a `FileEntry`'s fields, including a `str`-subclass
   `path`, are taken as given). Type names in these messages are read
@@ -872,7 +904,13 @@ planned piece.
   cannot provoke because it cannot seed corrupt stored data; corrupt
   stored metadata is covered by core's `read_file`/`list_prefix` tests and
   the storage conformance suite, and the tool layer passes
-  `MetadataFormatError` through. Calls on absent or malformed paths
+  `MetadataFormatError` from per-file calls through. The suite does check
+  `unreadable` on every page and index it reads: an exact tuple of exact
+  `str`, each a valid memory path, distinct, ascending, and (for an index)
+  not an entry path, failing with `bad field unreadable[i]: ...`; the
+  fan-out and `list_prefix` cases over well-formed files also assert it is
+  `()`. `canonical_page` and `canonical_index` keep their return shapes, and
+  `without_sentinel` keeps the index's non-sentinel `unreadable` paths. Calls on absent or malformed paths
   hand back `_ABSENT_TOKEN = VersionToken("1")`, a plain module constant,
   since any token there must yield `NotFoundError`; every other token
   reaches the client only as an argument to a `client.<method>(...)` call
@@ -899,7 +937,8 @@ planned piece.
   `client` fixture shared across tests fails on the second stateful case in
   any order. Because entity- and scope-level listings and the index do see
   the sentinel, later cases filter it with `without_sentinel` (entries,
-  and for a `MemoryIndex` also its `CappedPrefix`, rebuilding the index
+  and for a `MemoryIndex` also its `CappedPrefix` and sentinel-area
+  `unreadable` paths, rebuilding the index
   under `_call` so a malformed index fails rather than raising
   `ValueError`) and budget it with
   `sentinel_entry_bytes`, which lists the sentinel through the client and
@@ -972,7 +1011,9 @@ planned piece.
   non-taxonomy types core raises, including `ValueError` (empty `source` or
   `old_string`, non-fact `line`, a `description` containing a newline or
   carriage return, malformed or foreign `cursor`),
-  `MetadataFormatError`, and `UnicodeDecodeError`. A client never reshapes
+  `MetadataFormatError` (for a file read directly; `list_prefix` and
+  `get_memory_index` report corrupt listed metadata in `unreadable`
+  instead), and `UnicodeDecodeError`. A client never reshapes
   an error into its own vocabulary or lets a transport library's exception
   escape; a failure of the transport itself (timeout, refused connection,
   crashed server) surfaces as `BackendUnavailableError` with the matching
@@ -1193,8 +1234,11 @@ planned piece.
   string): a `FileEntry`, whether a list or index entry or a write
   result, renders exactly those eight fields with no `content`; a
   `MemoryFile` (only `read_file`'s result) adds `content`; a `ListPage` as
-  `entries` and `next_cursor`; a `MemoryIndex` as `entries` and `capped` rows of
-  exactly `scope`, `area`, and `omitted`; `None` as `{"ok": True}`; any
+  `entries`, `next_cursor`, and `unreadable`; a `MemoryIndex` as `entries`,
+  `capped` rows of exactly `scope`, `area`, and `omitted`, and `unreadable`;
+  each `unreadable` row is exactly `scope`, `area`, and `name` (no `path`,
+  no `.md`, no entity ID), always present, and a member that is not a
+  `str` or not a valid memory path is skipped; `None` as `{"ok": True}`; any
   other value raises `TypeError`. `render_result` never raises for any
   value of a supported type and its output is always JSON-serializable: an
   `aliases` or `sources` member that is not a JSON-safe string is dropped,
@@ -1235,8 +1279,12 @@ planned piece.
   `identity`, or `transport` imports it. See
   [ADR 0022](docs/adr/0022-tool-layer.md),
   [ADR 0026](docs/adr/0026-product-identity.md),
-  [ADR 0043](docs/adr/0043-shared-tool-call-observer.md), and
-  [ADR 0051](docs/adr/0051-content-free-write-results.md).
+  [ADR 0043](docs/adr/0043-shared-tool-call-observer.md),
+  [ADR 0051](docs/adr/0051-content-free-write-results.md), and
+  [ADR 0052](docs/adr/0052-unreadable-files-in-list-and-index-results.md).
+  The `get_memory_index` and `list_prefix` descriptions each mention
+  `unreadable`; the index's tells the agent to tell the user rather than
+  retry.
 - **schemas** — JSON Schemas (draft 2020-12) for the tools, for adopters
   building their own tool definitions (`wenchang.schemas`). Its public
   names are `ToolSchema`, `tool_schemas`, and `error_schema`.
@@ -1254,7 +1302,10 @@ planned piece.
   `MemoryFile`, `FileEntry`, `ListPage`, `None`) from rendered shapes
   declared once in the module: `MemoryFile` (`read_file`) maps to the file
   shape with `content`, and `FileEntry` (the three write tools) maps to the
-  entry shape, the same as an index entry. An unmapped annotation or
+  entry shape, the same as an index entry. The page and index shapes
+  gain a required `unreadable` array of closed `{scope, area, name}` rows.
+  MCP registration publishes no output schemas, so these schemas come from
+  `tool_schemas()`. An unmapped annotation or
   default raises `TypeError`. The
   error schema is one flat object whose `category` and `reason` enums are
   generated from `errors`. The schemas describe on-contract output: every
@@ -1265,8 +1316,9 @@ planned piece.
   no runtime dependency, imports `tools`, `core`, and `errors`, and
   nothing imports it. A committed snapshot and validation of real renders
   guard it against drift. See
-  [ADR 0042](docs/adr/0042-exported-tool-schemas.md) and
-  [ADR 0051](docs/adr/0051-content-free-write-results.md).
+  [ADR 0042](docs/adr/0042-exported-tool-schemas.md),
+  [ADR 0051](docs/adr/0051-content-free-write-results.md), and
+  [ADR 0052](docs/adr/0052-unreadable-files-in-list-and-index-results.md).
 - **prompts** — the instruction text layered over the tools: a subpackage
   (`wenchang.prompts`) that turns library-owned section text plus four
   adopter-supplied text slots into one markdown prompt. Its public names
@@ -1717,7 +1769,9 @@ server, graders, and report end to end.
   listing is served only while its tag equals the entity's current
   generation token, which every core mutation attempt replaces after its
   storage call, so a listing taken before a write is never served after
-  that write's invalidation. Writers that bypass the cache must call
+  that write's invalidation. A cached listing also carries the paths of
+  unreadable files (additive, same `v1` keys). Writers that bypass the cache, including a
+  repair of a corrupt file through `Storage.put`, must call
   `invalidate_index` or accept staleness bounded by `ttl` (unbounded when
   `ttl=None`). One known hole: a write that raised
   `BackendUnavailableError` (e.g. a timeout) can still commit server-side
@@ -1741,6 +1795,11 @@ server, graders, and report end to end.
   [ADR 0019](docs/adr/0019-transport-client-interface.md),
   [ADR 0021](docs/adr/0021-transport-conformance-harness.md), and
   [ADR 0023](docs/adr/0023-transport-conformance-cases.md)).
+- **One unreadable file never fails a listing.** `list_prefix` and
+  `get_memory_index` omit a file whose metadata cannot be parsed or sized
+  and report its path in `unreadable`, outside the byte budget and in full;
+  per-file operations still raise `MetadataFormatError` for it (see
+  [ADR 0052](docs/adr/0052-unreadable-files-in-list-and-index-results.md)).
 - **Conformance never compares tokens.** The transport conformance suite
   treats version tokens as callers must: it never compares (even for
   equality), orders, parses, slices, or does arithmetic on one, and checks

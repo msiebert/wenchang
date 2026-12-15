@@ -579,10 +579,18 @@ def _canonical_entries(name: str, label: str, value: object, /) -> tuple[Canonic
 
 def canonical_page(name: str, label: str, value: object, /) -> CanonicalPage:
     """Check a ListPage by exact type; return (canonical entries, next_cursor is None)."""
+    entries, cursor_is_none, _ = _page_parts(name, label, value)
+    return (entries, cursor_is_none)
+
+
+def _page_parts(
+    name: str, label: str, value: object, /
+) -> tuple[tuple[CanonicalEntry, ...], bool, tuple[str, ...]]:
+    """Check a ListPage; return canonical entries, next_cursor is None, and unreadable."""
     _outer(name, label, value, ListPage)
     entries = _canonical_entries(name, label, _get(name, label, value, "entries"))
-    _canonical_unreadable(name, label, value)
-    return (entries, _canonical_cursor(name, label, value))
+    unreadable = _canonical_unreadable(name, label, value)
+    return (entries, _canonical_cursor(name, label, value), unreadable)
 
 
 def _canonical_unreadable(
@@ -986,8 +994,9 @@ def _first_page(
     """List prefix's first page; fail unless it is full and carries a next_cursor."""
     label = f"list_prefix({prefix})"
     page = cast(object, _call(name, label, lambda: client.list_prefix(prefix)))
-    canon = canonical_page(name, label, page)
-    _expect_no_unreadable(name, label, _canonical_unreadable(name, label, page))
+    entries, cursor_is_none, unreadable = _page_parts(name, label, page)
+    canon = (entries, cursor_is_none)
+    _expect_no_unreadable(name, label, unreadable)
     if len(canon[0]) != size:
         _fail(name, label, f"wrong page size: expected {size} entries, got {len(canon[0])}")
     if canon[1]:
@@ -2219,8 +2228,8 @@ class TransportConformance:
         page, (entries1, _) = _first_page(name, client, prefix, size)
         cursor = cast(ListCursor, _get(name, label, page, "next_cursor"))
         second = _call(name, label, lambda: client.list_prefix(prefix, cursor))
-        entries2, last = canonical_page(name, label, second)
-        _expect_no_unreadable(name, label, _canonical_unreadable(name, label, second))
+        entries2, last, unreadable2 = _page_parts(name, label, second)
+        _expect_no_unreadable(name, label, unreadable2)
         if not last:
             _fail(name, label, "bad field next_cursor: expected None on the last page")
         again = _call(name, label, lambda: client.list_prefix(prefix, cursor))

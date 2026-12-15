@@ -5,7 +5,8 @@ Date: 2026-10-26
 ## Status
 
 Accepted. Supersedes [ADR 0033](0033-reply-path-check.md). Amends the render
-shape in [ADR 0022](0022-tool-layer.md) decision 11.
+shape in [ADR 0022](0022-tool-layer.md) decision 11. Amended by
+[ADR 0052](0052-unreadable-files-in-list-and-index-results.md).
 
 **Amended (2026-12-01, AIE-1445) by [ADR 0050](0050-quiet-memory-writes.md).**
 The overview sentence in decision 5 is now "When the user asks where

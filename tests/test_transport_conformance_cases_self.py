@@ -6,6 +6,7 @@ names the affected probe path, and the unbroken reference client passes the
 same case without skipping it.
 """
 
+import contextlib
 import inspect
 import re
 from collections.abc import Callable, Mapping, Sequence
@@ -1355,6 +1356,36 @@ def test_list_prefix_with_unreadable_fails(case: str) -> None:
     _reference_passes(case)
 
     _case_fails(case, _ReportsUnreadablePage(), "list_prefix", r"unreadable")
+
+
+@pytest.mark.parametrize(
+    "case", [LIST_PAGINATES, "test_list_prefix_levels"], ids=["paginates", "levels"]
+)
+def test_list_prefix_reads_page_unreadable_once(case: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The suite reads `unreadable` exactly once per page it checks.
+
+    AIE-1643, US8.
+    """
+    reads: dict[int, int] = {}
+    pages: list[object] = []
+
+    def getter(self: object) -> tuple[str, ...]:
+        key = id(self)
+        if key not in reads:
+            pages.append(self)
+        reads[key] = reads.get(key, 0) + 1
+        return () if reads[key] == 1 else ("org/o-9/notes/zz-corrupt.md",)
+
+    def setter(self: object, value: object) -> None:
+        return None
+
+    monkeypatch.setattr(ListPage, "unreadable", property(getter, setter))
+
+    with contextlib.suppress(pytest.fail.Exception):
+        _run(case, _Forwarding())
+
+    assert reads
+    assert all(count == 1 for count in reads.values()), reads
 
 
 def test_skipped_case_counts_as_failure() -> None:

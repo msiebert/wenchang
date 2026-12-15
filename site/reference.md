@@ -34,8 +34,11 @@ Returns an object:
 | --- | --- | --- |
 | `entries` | array of file entries | Each is the common file object without `content`, in index order, up to the byte budget. |
 | `capped` | array of objects | One per area not fully returned. Empty means the index is complete. |
+| `unreadable` | array of objects | Files left out because their stored metadata cannot be read. Always listed in full. |
 
 Each `capped` object has exactly `scope` (string), `area` (string), and `omitted` (integer, files left out). Page a capped area with `list_prefix(scope, area)`.
+
+Each `unreadable` object has exactly `scope`, `area`, and `name` (strings). Such a file is not in `entries` and not in `capped`, and does not use the byte budget. Reading or writing it raises `MetadataFormatError`; `delete_file` still works. See [Writing objects out of band](storage.md#out-of-band).
 
 ### read_file
 
@@ -59,7 +62,7 @@ Returns the common file object. If no file exists: `NotFoundError` with reason `
 | `area` | string or null | no (default `null`) | Restrict to one area; `null` lists the whole scope. |
 | `cursor` | string or null | no (default `null`) | The `next_cursor` from the previous page, with the same `scope` and `area`. |
 
-Returns `{"entries": [...], "next_cursor": string | null}`. Entries are the common file object without `content`, in ascending storage order. A malformed cursor, or one from a different prefix, returns `InvalidArgumentError` for `cursor`. Listing is not a snapshot: a file written or deleted between two pages may or may not appear.
+Returns `{"entries": [...], "unreadable": [...], "next_cursor": string | null}`. Entries are the common file object without `content`, in ascending storage order. `unreadable` has `scope`, `area`, and `name` rows for files on this page whose stored metadata cannot be read; they are left out of `entries`. A malformed cursor, or one from a different prefix, returns `InvalidArgumentError` for `cursor`. Listing is not a snapshot: a file written or deleted between two pages may or may not appear.
 
 ### write_file
 

@@ -1865,6 +1865,6 @@ def test_index_call_reports_corrupt_file_as_unreadable_row() -> None:
     assert result.is_error is False
     assert payload["unreadable"] == [{"scope": "user", "area": "notes", "name": "bad"}]
     assert [e["name"] for e in payload["entries"]] == ["today"]
-    assert "unreadable" in output_schema["required"]
+    assert "unreadable" in cast(list[str], output_schema["required"])
     assert list(cast(Validator, Draft202012Validator(output_schema)).iter_errors(payload)) == []
     _assert_no_path_keys(payload)
