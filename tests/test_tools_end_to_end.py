@@ -8,6 +8,7 @@ InProcessClient; and AIE-1292, US5.3 through US5.5 (the file cap at the tool lay
 import json
 from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
+from typing import cast
 
 import pytest
 
@@ -366,3 +367,27 @@ def test_role_check_precedes_file_quota() -> None:
         tools.write_file("organization", "notes", "new", "- [stated] x\n", "New", [], None)
 
     assert info.value.reason is RestrictionReason.ROLE_REQUIRED
+
+
+def test_corrupt_file_is_rendered_as_unreadable_row_in_index_and_listing() -> None:
+    """AIE-1643, US7.7: a corrupt file seeded in storage appears under `unreadable`
+    as {scope, area, name} in the rendered index and listing, and the other
+    files are still listed.
+    """
+    storage = InMemoryStorage()
+    store = MemoryStore(storage, clock=lambda: _NOW)
+    tools = bind_tools(
+        InProcessClient(store), SandboxResolver(_identity()), object(), _policy(), source=_SOURCE
+    )
+    tools.write_file("user", "notes", "a", "- [stated] a\n", "A.", [], None)
+    storage.put("user/u-1/notes/b.md", b"- [stated] b\n", {"description": "only"})
+    row = {"scope": "user", "area": "notes", "name": "b"}
+
+    index = render_result(tools.get_memory_index())
+    page = render_result(tools.list_prefix("user", "notes"))
+
+    for out in (index, page):
+        _json_safe(out)
+        assert out["unreadable"] == [row]
+        entries = cast(list[dict[str, object]], out["entries"])
+        assert [e["name"] for e in entries] == ["a"]

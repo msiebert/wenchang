@@ -615,3 +615,40 @@ def test_tool_descriptions_missing_docstring_is_empty(
     assert {k: v for k, v in after.items() if k != "read_file"} == {
         k: v for k, v in before.items() if k != "read_file"
     }
+
+
+# --- unreadable files (AIE-1643, US7.9) ----------------------------------------------
+
+
+@pytest.mark.parametrize("product", [None, "Mixpanel"], ids=["no-product", "product"])
+@pytest.mark.parametrize("tool", ["get_memory_index", "list_prefix"])
+def test_description_mentions_unreadable_in_one_sentence(tool: str, product: str | None) -> None:
+    """The get_memory_index and list_prefix descriptions each mention
+    `unreadable` in exactly one sentence (AIE-1643, US7.9).
+    """
+    sentences = _sentences(tool_descriptions(product)[tool])
+
+    assert len([s for s in sentences if "unreadable" in s]) == 1, sentences
+
+
+def test_index_description_says_tell_the_user_rather_than_retry() -> None:
+    """The get_memory_index sentence about `unreadable` tells the agent to tell
+    the user and not to retry (AIE-1643, US7.9).
+    """
+    [sentence] = [
+        s for s in _sentences(tool_descriptions()["get_memory_index"]) if "unreadable" in s
+    ]
+
+    assert "tell the user" in sentence
+    assert "retry" in sentence or "retrying" in sentence
+
+
+@pytest.mark.parametrize("tool", ["get_memory_index", "list_prefix"])
+def test_unreadable_sentence_keeps_description_hygiene(tool: str) -> None:
+    """The `unreadable` sentence adds no `.md` outside get_memory_index and no
+    `is read-only` (AIE-1643, US7.9).
+    """
+    [sentence] = [s for s in _sentences(tool_descriptions()[tool]) if "unreadable" in s]
+
+    assert ".md" not in sentence
+    assert "is read-only" not in sentence

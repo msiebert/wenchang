@@ -37,7 +37,9 @@ class TransportClient(Protocol):
     `source` or `old_string`, a `line` that is not a fact line, a
     `description` containing a newline or carriage return, or a malformed
     or foreign `cursor`; `MetadataFormatError` for corrupt stored
-    metadata; and `UnicodeDecodeError` for a non-UTF-8 body. A client never
+    metadata of a file read directly; and `UnicodeDecodeError` for a non-UTF-8 body.
+    `list_prefix` and `get_memory_index` instead report corrupt listed metadata in
+    `unreadable`. A client never
     reshapes an error into its own vocabulary: a version conflict is a
     `VersionConflictError` carrying current content and version whether it
     came from an in-process call or a remote one. A failure of the

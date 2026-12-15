@@ -18,6 +18,8 @@ from typing import Any, TypeVar, cast
 
 import anyio
 import pytest
+from jsonschema import Draft202012Validator
+from jsonschema.protocols import Validator
 from mcp.client import Client
 from mcp.server.mcpserver import Context, MCPServer
 from mcp.types import CallToolResult, TextContent
@@ -36,6 +38,7 @@ from wenchang.mcp import (
 )
 from wenchang.prompts import PromptSlots, build_memory_prompt
 from wenchang.prompts.tool_guidance import PREAMBLE_TOOLS, tool_preambles
+from wenchang.schemas import tool_schemas
 from wenchang.scope import ScopePolicy
 from wenchang.storage.memory import InMemoryStorage
 from wenchang.tools import (
@@ -1839,3 +1842,29 @@ def test_other_tools_return_one_block_on_success() -> None:
     for result in _with_client(_server(), body):
         assert result.is_error is False
         assert memory_instructions(REFERENCE_SLOTS) not in _text(result)
+
+
+def test_index_call_reports_corrupt_file_as_unreadable_row() -> None:
+    """AIE-1643, US7.10: over MCP, get_memory_index with a corrupt file in storage
+    returns structured content that includes the `unreadable` row, validates
+    against the declared output schema, and still lists the readable file.
+    """
+    storage = InMemoryStorage()
+    transport = InProcessClient(MemoryStore(storage))
+    server = _server(client=transport)
+    storage.put("user/u-alice/notes/bad.md", b"- [stated] x\n", {"description": "only"})
+
+    async def body(client: Client) -> CallToolResult:
+        await _call(client, "write_file", "alice", **_write_args())
+        return await _call(client, "get_memory_index", "alice")
+
+    result = _with_client(server, body)
+    output_schema = tool_schemas()["get_memory_index"].output
+
+    payload = _payload(result)
+    assert result.is_error is False
+    assert payload["unreadable"] == [{"scope": "user", "area": "notes", "name": "bad"}]
+    assert [e["name"] for e in payload["entries"]] == ["today"]
+    assert "unreadable" in output_schema["required"]
+    assert list(cast(Validator, Draft202012Validator(output_schema)).iter_errors(payload)) == []
+    _assert_no_path_keys(payload)

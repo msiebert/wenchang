@@ -1317,6 +1317,46 @@ def test_index_spuriously_capped_fails() -> None:
     _case_fails(INDEX_FANS_OUT, _ReportsCapped(), "get_memory_index", r"wrong capped")
 
 
+class _ReportsUnreadableIndex(_Forwarding):
+    """get_memory_index reports a well-formed path as unreadable for readable files."""
+
+    def get_memory_index(self, scope_map: Mapping[str, str]) -> MemoryIndex:
+        index = super().get_memory_index(scope_map)
+        return MemoryIndex(
+            entries=index.entries,
+            capped=index.capped,
+            unreadable=("org/o-9/notes/zz-corrupt.md",),
+        )
+
+
+def test_index_fan_out_with_unreadable_fails() -> None:
+    """A fan-out index reporting unreadable files for well-formed files fails (AIE-1643, US8.10)."""
+    _reference_passes(INDEX_FANS_OUT)
+
+    _case_fails(INDEX_FANS_OUT, _ReportsUnreadableIndex(), "get_memory_index", r"unreadable")
+
+
+class _ReportsUnreadablePage(_Forwarding):
+    """list_prefix reports a well-formed path as unreadable for readable files."""
+
+    def list_prefix(self, prefix: str, cursor: ListCursor | None = None) -> ListPage:
+        page = super().list_prefix(prefix, cursor)
+        return ListPage(page.entries, page.next_cursor, unreadable=(f"{prefix}zz-corrupt.md",))
+
+
+@pytest.mark.parametrize(
+    "case", [LIST_PAGINATES, "test_list_prefix_levels"], ids=["paginates", "levels"]
+)
+def test_list_prefix_with_unreadable_fails(case: str) -> None:
+    """A list_prefix page reporting unreadable files for well-formed files fails.
+
+    AIE-1643, US8.10.
+    """
+    _reference_passes(case)
+
+    _case_fails(case, _ReportsUnreadablePage(), "list_prefix", r"unreadable")
+
+
 def test_skipped_case_counts_as_failure() -> None:
     """A fixture under which US8.3 skips is reported as "case skipped" (AIE-1045, FR-002)."""
     with pytest.raises(pytest.fail.Exception, match="case skipped"):

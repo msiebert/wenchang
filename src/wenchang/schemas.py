@@ -74,13 +74,21 @@ _FILE: Final[dict[str, object]] = {
     "additionalProperties": False,
 }
 
+_UNREADABLE_ROW: Final[dict[str, object]] = {
+    "type": "object",
+    "properties": {"scope": _STRING, "area": _STRING, "name": _STRING},
+    "required": ["scope", "area", "name"],
+    "additionalProperties": False,
+}
+
 _PAGE: Final[dict[str, object]] = {
     "type": "object",
     "properties": {
         "entries": {"type": "array", "items": _ENTRY},
         "next_cursor": _NULLABLE_STRING,
+        "unreadable": {"type": "array", "items": _UNREADABLE_ROW},
     },
-    "required": ["entries", "next_cursor"],
+    "required": ["entries", "next_cursor", "unreadable"],
     "additionalProperties": False,
 }
 
@@ -100,8 +108,9 @@ _INDEX: Final[dict[str, object]] = {
     "properties": {
         "entries": {"type": "array", "items": _ENTRY},
         "capped": {"type": "array", "items": _CAPPED_ROW},
+        "unreadable": {"type": "array", "items": _UNREADABLE_ROW},
     },
-    "required": ["entries", "capped"],
+    "required": ["entries", "capped", "unreadable"],
     "additionalProperties": False,
 }
 
