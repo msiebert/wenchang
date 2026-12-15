@@ -16,7 +16,7 @@ To install and wire wenchang for your user:
 5. Create `server.py` from the Quickstart page: `PromptSlots` (purpose, scope_guidance, seed_areas), `MemoryStore(GcsStorage(bucket))`, an identity resolver, a `ScopePolicy`, then `wenchang.mcp.build_server(...)` and `server.run("stdio")`. For local development or trials, use `FilesystemStorage(root)` from `wenchang.storage.filesystem` (a persistent local directory of readable files, POSIX only) or `InMemoryStorage` (lost on exit); neither is for production.
 6. Register it: `claude mcp add memory -e KEY=value -- /path/to/python /path/to/server.py`, or add it under `mcpServers` in `.mcp.json`.
 7. Verify the server lists seven tools: get_memory_index, read_file, list_prefix, write_file, append_line, replace_fact, delete_file (prefixed with `{tool_prefix}_` if configured). The memory prompt is the server's instructions and the resource `wenchang://memory-prompt`.
-8. (Every path.) When using memory: call get_memory_index first each session; pass the version you read as expected_version on every write (null creates); never write to the `system/` area; never store financial account numbers, health diagnoses, or anything indicating the user is a minor.
+8. (Every path.) When using memory: call get_memory_index first each session; pass the version you read as expected_version on every write (null creates); never write to the `system/` area; never store financial account numbers, health or medical information about anyone, or anything indicating the user is a minor; never store other private matters about anyone (relationships, household events, bereavement, legal or money trouble), only a practical effect on how to help, never the matter or the reason.
 
 ## Docs
 

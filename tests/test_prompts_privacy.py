@@ -44,7 +44,7 @@ def test_privacy_body_format() -> None:
         pytest.param("however useful a fact seems", id="US2.1-however-useful"),
         pytest.param("Refuse outright to store", id="US3.2-refuse-outright"),
         pytest.param("financial account numbers", id="US3.1-financial"),
-        pytest.param("health diagnoses", id="US3.1-health"),
+        pytest.param("health or medical information about anyone", id="US3.1-health"),
         pytest.param("indicating the user is a minor", id="US3.1-minor"),
         pytest.param("even if the user states it directly", id="US3.2-even-if-stated-directly"),
         pytest.param("not in any file or scope, private included", id="US3.3-no-file-or-scope"),
@@ -85,6 +85,56 @@ def test_privacy_refusal_is_said_when_the_user_asked_to_keep_it() -> None:
         " be kept; otherwise you may."
     ) in _collapsed()
     assert "you may tell the user it will not be kept" not in _collapsed()
+
+
+REFUSAL_SENTENCE = (
+    "Refuse outright to store financial account numbers, anything indicating the user is a"
+    " minor, or health or medical information about anyone: not in any file or scope, private"
+    " included, even if the user states it directly or asks you to remember it."
+)
+PRIVATE_MATTERS = (
+    "Treat other private matters about anyone the same way: relationships, household events,"
+    " bereavement, legal or money trouble, and things like them."
+)
+PRACTICAL_EFFECT = (
+    "If one changes how you should help, store only that practical effect, never the matter or"
+    " the reason."
+)
+
+
+def test_privacy_refusal_covers_health_information_about_anyone() -> None:
+    """AIE-1651, US1.1: the outright refusal names financial account numbers, minors, and
+    health or medical information about anyone, in every scope.
+    """
+    assert REFUSAL_SENTENCE in _collapsed()
+
+
+def test_privacy_refusal_covers_other_private_matters_and_practical_effect() -> None:
+    """AIE-1651, US1.2: the refusal paragraph extends to other private matters about anyone
+    and says to store only the practical effect.
+    """
+    assert PRIVATE_MATTERS in _collapsed()
+    assert PRACTICAL_EFFECT in _collapsed()
+
+
+def test_privacy_private_matters_sentences_follow_the_continue_instruction() -> None:
+    """AIE-1651: the private-matters and practical-effect sentences end the refusal paragraph,
+    in that order, so "it" in "Continue the task without it" refers to the refused information.
+    """
+    collapsed = _collapsed()
+    assert "asks you to remember it. Continue the task without it." in collapsed
+    assert (
+        "Continue the task without it. If the user asked you to keep it, tell them it will not"
+        " be kept; otherwise you may. " + PRIVATE_MATTERS + " " + PRACTICAL_EFFECT
+    ) in collapsed
+
+
+@pytest.mark.parametrize(
+    "phrase", ["health diagnoses", "to share it", "The same goes for the private reasons"]
+)
+def test_privacy_body_drops_superseded_wording(phrase: str) -> None:
+    """AIE-1651, US1.3: the narrower health wording and the old trailing clause are gone."""
+    assert phrase not in _collapsed()
 
 
 def test_privacy_body_names_no_tools() -> None:
@@ -145,7 +195,6 @@ def test_privacy_body_contains_drafted_text_rule(phrase: str) -> None:
         "custody",
         "hearing",
         "court",
-        "legal",
         "release",
         "retro",
         "for example",

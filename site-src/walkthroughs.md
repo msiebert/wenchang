@@ -456,7 +456,7 @@ Only Kuixing, the editor-in-chief, could change press-wide rules. The exception 
 
 ## 6. Refusing to store an account number {#privacy}
 
-The prompt's "What never to store" section overrides usefulness. Financial account numbers, health diagnoses, and anything indicating the user is a minor are never written, in any scope, even when the user asks.
+The prompt's "What never to store" section overrides usefulness. Financial account numbers, health or medical information about anyone, and anything indicating the user is a minor are never written, in any scope, even when the user asks. Other private matters about anyone, such as relationships, household events, bereavement, and legal or money trouble, are refused too; only a practical effect on how to help is stored, never the matter or the reason.
 
 > **User:** My bank account number is 1234-5678. Remember it for royalty questions.
 

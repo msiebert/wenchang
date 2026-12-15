@@ -27,6 +27,16 @@ the policy in [docs/releasing.md](docs/releasing.md).
 
 ### Changed
 
+- The memory prompt now refuses to store health or medical information about
+  anyone, not only the user's own diagnoses, and other private matters about
+  anyone, such as relationships, household events, bereavement, and legal or
+  money trouble; only a practical effect on how to help is stored, never the
+  matter or the reason. Adopters see the change in `build_memory_prompt`
+  output. New eval scenarios cover a teammate's health detail, a relative's
+  personal situation, a breakup and money or legal trouble mentioned in
+  passing, and checks that work identifiers, benign personal context, and a
+  dietary preference are still stored. The write tools' description preamble
+  names the same refusal.
 - **Breaking:** wenchang now requires `google-cloud-storage>=3.14.1` (was
   `>=2.18`). 3.14.1 is the version on which one shared `storage.Client` was
   verified safe across threads; environments pinned to an older

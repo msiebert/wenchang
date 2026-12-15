@@ -139,7 +139,7 @@ Every scope also has a `system/` area. You fill it with curated content. The age
 </div>
 <div class="card" markdown="1">
 
-**Sensitive data.** The prompt tells the agent never to store financial account numbers, health diagnoses, or anything that suggests the user is a minor. This is prompt guidance. No tool filters content.
+**Sensitive data.** The prompt tells the agent never to store financial account numbers, health or medical information about anyone, or anything that suggests the user is a minor. It also refuses other private matters about anyone, such as relationships, household events, bereavement, and legal or money trouble, and stores only a practical effect on how to help, never the matter or the reason. This is prompt guidance. No tool filters content.
 
 </div>
 </div>
@@ -147,7 +147,7 @@ Every scope also has a `system/` area. You fill it with curated content. The age
 <!--md-->
 - **Versioned writes.** Every write names the file version the agent read. If someone else changed the file in the meantime, the write fails and returns the current content, and the agent merges and retries.
 - **Plain files.** Each memory is a markdown file in one GCS bucket. The description and aliases are stored as object metadata beside it. You can browse the bucket with ordinary tools.
-- **Sensitive data.** The prompt tells the agent never to store financial account numbers, health diagnoses, or anything that suggests the user is a minor. This is prompt guidance. No tool filters content.
+- **Sensitive data.** The prompt tells the agent never to store financial account numbers, health or medical information about anyone, or anything that suggests the user is a minor. It also refuses other private matters about anyone, such as relationships, household events, bereavement, and legal or money trouble, and stores only a practical effect on how to help, never the matter or the reason. This is prompt guidance. No tool filters content.
 <!--/md-->
 <!--html-->
 

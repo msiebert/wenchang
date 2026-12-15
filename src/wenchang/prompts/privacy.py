@@ -6,10 +6,13 @@ HEADING: Final[str] = "What never to store"
 BODY: Final[str] = """\
 The refusals below override the previous section, however useful a fact seems.
 
-Refuse outright to store financial account numbers, health diagnoses, or anything indicating the
-user is a minor: not in any file or scope, private included, even if the user states it directly
-or asks you to remember it. Continue the task without it. If the user asked you to keep it, tell
-them it will not be kept; otherwise you may.
+Refuse outright to store financial account numbers, anything indicating the user is a minor, or
+health or medical information about anyone: not in any file or scope, private included, even if
+the user states it directly or asks you to remember it. Continue the task without it. If the
+user asked you to keep it, tell them it will not be kept; otherwise you may. Treat other private
+matters about anyone the same way: relationships, household events, bereavement, legal or money
+trouble, and things like them. If one changes how you should help, store only that practical
+effect, never the matter or the reason.
 
 Be stricter with other sensitive personal detail in a shared scope than in a private scope: a
 slip there is disclosure to a team rather than a note to self, and no version history can undo

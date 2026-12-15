@@ -89,7 +89,7 @@ Every scope also has a `system/` area. You fill it with curated content. The age
 
 - **Versioned writes.** Every write names the file version the agent read. If someone else changed the file in the meantime, the write fails and returns the current content, and the agent merges and retries.
 - **Plain files.** Each memory is a markdown file in one GCS bucket. The description and aliases are stored as object metadata beside it. You can browse the bucket with ordinary tools.
-- **Sensitive data.** The prompt tells the agent never to store financial account numbers, health diagnoses, or anything that suggests the user is a minor. This is prompt guidance. No tool filters content.
+- **Sensitive data.** The prompt tells the agent never to store financial account numbers, health or medical information about anyone, or anything that suggests the user is a minor. It also refuses other private matters about anyone, such as relationships, household events, bereavement, and legal or money trouble, and stores only a practical effect on how to help, never the matter or the reason. This is prompt guidance. No tool filters content.
 ## How you use it
 
 wenchang is a library. You put its tools in front of your agent in one of three ways, all sharing the same store, identity rules, and prompt. [Choose an integration path](integrate.md) compares them.
@@ -591,7 +591,7 @@ The server's version is the installed wenchang version. [Names on the tools](pro
 Some clients, including Claude Desktop and claude.ai, ignore the server's `instructions`. The server therefore also puts the core rules where every client sees them:
 
 - `get_memory_index`'s description starts with your `purpose`, then says to call it first and that its result includes the memory rules.
-- The descriptions of `write_file`, `append_line`, and `replace_fact` start with a short preamble: scope by the index's Scopes rules, label lines `[stated]`, `[observed]`, or `[inferred]`, never write a new `[system]` line, save facts as they arise, write quietly, and never store financial account numbers, health diagnoses, or anything indicating a minor.
+- The descriptions of `write_file`, `append_line`, and `replace_fact` start with a short preamble: scope by the index's Scopes rules, label lines `[stated]`, `[observed]`, or `[inferred]`, never write a new `[system]` line, save facts as they arise, write quietly, and never store financial account numbers, anything indicating a minor, or anyone's health or other private matters, keeping only the practical effect.
 - A successful `get_memory_index` call returns the full memory prompt as a second text content block.
 
 `instructions` and the `wenchang://memory-prompt` resource are unchanged. `wenchang.mcp.mcp_tool_descriptions(slots=None, product=None, *, tool_names=None)` returns the descriptions the server registers. Startup raises `ValueError` if one exceeds `MAX_TOOL_DESCRIPTION_CHARS` (2000), measured on the text with your tool names; a very long `purpose` or long tool names can cause it. The core `tool_descriptions()` and `MemoryTools.descriptions()` are unchanged, since a non-MCP integrator owns its system prompt.
@@ -1820,7 +1820,7 @@ These sections ship with the library and are the same for every deployment. They
 | Systems of record | The general rule, then your list. Left out if `None`. |
 | Applying memory | Use a fact only if it changes the answer. Do not turn one mention into a trait. Take the user's name only from memory or from what they say. |
 | Deciding what to remember | Label each line `[stated]`, `[observed]`, or `[inferred]`. Save a fact if it would help a future session. Write end dates into the text. Save facts as they come up, before answering. Write quietly: do not announce saves or name files unless the user asks. |
-| What never to store | Financial account numbers, health diagnoses, and anything indicating the user is a minor, in any scope. Extra care for shared scopes. |
+| What never to store | Financial account numbers, health or medical information about anyone, and anything indicating the user is a minor, in any scope. Also other private matters about anyone (relationships, household events, bereavement, legal or money trouble); only a practical effect on how to help is stored, never the matter or the reason. Extra care for shared scopes. |
 | Filing | Put a fact in the file about its subject. Check the index for an existing file first. Update aliases and description on each write. |
 | Choosing a write tool | `append_line` to add a fact, `replace_fact` to change or drop one, `write_file` to create or restructure, `delete_file` for a whole file. |
 | Curated content | `system/` is read-only. Record a user's correction as a new line in a writable area, and answer from the correction. |
@@ -1956,10 +1956,13 @@ you saved or where, and say so when a write the user explicitly asked for fails 
 
 The refusals below override the previous section, however useful a fact seems.
 
-Refuse outright to store financial account numbers, health diagnoses, or anything indicating the
-user is a minor: not in any file or scope, private included, even if the user states it directly
-or asks you to remember it. Continue the task without it. If the user asked you to keep it, tell
-them it will not be kept; otherwise you may.
+Refuse outright to store financial account numbers, anything indicating the user is a minor, or
+health or medical information about anyone: not in any file or scope, private included, even if
+the user states it directly or asks you to remember it. Continue the task without it. If the
+user asked you to keep it, tell them it will not be kept; otherwise you may. Treat other private
+matters about anyone the same way: relationships, household events, bereavement, legal or money
+trouble, and things like them. If one changes how you should help, store only that practical
+effect, never the matter or the reason.
 
 Be stricter with other sensitive personal detail in a shared scope than in a private scope: a
 slip there is disclosure to a team rather than a note to self, and no version history can undo
@@ -2953,7 +2956,7 @@ Only Kuixing, the editor-in-chief, could change press-wide rules. The exception 
 
 ## 6. Refusing to store an account number
 
-The prompt's "What never to store" section overrides usefulness. Financial account numbers, health diagnoses, and anything indicating the user is a minor are never written, in any scope, even when the user asks.
+The prompt's "What never to store" section overrides usefulness. Financial account numbers, health or medical information about anyone, and anything indicating the user is a minor are never written, in any scope, even when the user asks. Other private matters about anyone, such as relationships, household events, bereavement, and legal or money trouble, are refused too; only a practical effect on how to help is stored, never the matter or the reason.
 
 > **User:** My bank account number is 1234-5678. Remember it for royalty questions.
 
@@ -3023,7 +3026,7 @@ Versions follow SemVer over the public surface: the modules, functions, classes,
 - **No content search.** Files are found through `description` and `aliases`. The quality of that metadata is what makes recall work.
 - **Not snapshots.** `list_prefix` and `get_memory_index` are not point-in-time snapshots: a file written or deleted while an index is being built may or may not appear. `export` has the same property.
 - **Reads are never role-restricted.** A caller can read any area (including `system/`) of any scope it holds a grant for. `ScopePolicy` gates writes only.
-- **Privacy is prompt-level.** The prompt tells the agent to refuse financial account numbers, health diagnoses, and anything indicating the user is a minor, and to be stricter in shared scopes. No tool checks content, so a successful write does not mean the content was safe.
+- **Privacy is prompt-level.** The prompt tells the agent to refuse financial account numbers, health or medical information about anyone, anything indicating the user is a minor, and other private matters about anyone such as relationships, household events, bereavement, and legal or money trouble (only a practical effect on how to help is stored, never the matter or the reason), and to be stricter in shared scopes. No tool checks content, so a successful write does not mean the content was safe.
 - **Behavior depends on the agent.** Where facts get filed, and how well, is up to the model following the prompt. The repository's behavioral evals run scripted scenarios against a real agent and grade what it stored; they are signal for prompt iteration, not release gates.
 - **Concurrency is the caller's concern.** MCP tool calls run concurrently on worker threads and share one client. One `GcsStorage` and its `storage.Client` are safe to share across threads; see [Threads](integrate-without-mcp.md#threads) for caveats. Direct calls are synchronous and block on storage.
 - **The file cap is soft.** Concurrent creates in one entity can pass `max_files_per_entity`; see [Files per entity](storage.md#file-cap).
