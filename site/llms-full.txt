@@ -60,7 +60,8 @@ At the start of each session the agent calls `get_memory_index()`. It gets one e
       "aliases": ["chronology", "timeline"]
     }
   ],
-  "capped": []
+  "capped": [],
+  "unreadable": []
 }
 ```
 Real entries also carry `sources`, and `last_updated`. If the index gets too big, it is cut at a size limit and the agent lists the rest with `list_prefix`. There is no search over file contents. Descriptions and aliases are how the agent finds things, so the agent keeps them up to date as it writes.
@@ -522,7 +523,7 @@ Every file has an opaque `version` (the GCS generation under `GcsStorage`, a ran
 | Files per entity | 500 files, `system/` not counted; see [Files per entity](storage.md#file-cap) | `MemoryStore(max_files_per_entity=...)` |
 | `replace_fact` attempts | 3 | fixed |
 
-When the index overflows its budget, the remaining files are reported under `capped`, one row per area with the number of files left out in `omitted`, and the agent pages them with `list_prefix`. Index order: `system/` areas of all scopes first; then scopes in `scope_priority` order (unlisted scopes last, as one tier); within each tier, most recently updated first.
+When the index overflows its budget, the remaining files are reported under `capped`, one row per area with the number of files left out in `omitted`, and the agent pages them with `list_prefix`. Files whose stored metadata cannot be read are not indexed; they are listed under `unreadable`, in full, outside the byte budget. Index order: `system/` areas of all scopes first; then scopes in `scope_priority` order (unlisted scopes last, as one tier); within each tier, most recently updated first.
 
 ---
 
@@ -1332,13 +1333,14 @@ Tool results and the index show the last one as `last_updated`, with an undersco
 
 ### Writing objects out of band
 
-Reads and listings parse all four keys and require every one. An object written another way, such as `gcloud storage cp` or the GCS console, without them raises `MetadataFormatError`, which the agent sees as an `internal` error naming a missing key, such as `aliases: missing required key`. How far that reaches depends on the tool:
+Reads and listings parse all four keys and require every one. An object written another way, such as `gcloud storage cp` or the GCS console, without valid metadata is unreadable: it fails to parse, or its `last-updated` cannot be rendered in UTC. How far that reaches depends on the tool:
 
-- **`read_file`** of that file fails. Other files read normally.
-- **`list_prefix`** fails only for a page that includes that object. Earlier pages of the same scope or area succeed.
-- **`get_memory_index`** fails outright for every caller whose grants include that entity, because it lists every object in every granted entity before it builds anything. The caller gets no index at all, not even for its other scopes.
+- **`read_file`, `write_file`, `append_line`, and `replace_fact`** on that file raise `MetadataFormatError`, which the agent sees as an `internal` error naming the problem, such as `aliases: missing required key`. Other files work normally. `delete_file` still works.
+- **`list_prefix` and `get_memory_index`** skip the file and report it under `unreadable` as a `{scope, area, name}` row. The rest of the listing is returned. Unreadable files count toward `max_files_per_entity`, do not use the `index_max_bytes` budget, and never appear under `capped`.
 
-To fix it, set all four keys on the object or delete it. To avoid it, write through a `MemoryStore`, as the [seed script](quickstart.md#seed) does, or set all four keys yourself. A store with an index cache does not see out-of-band writes; [invalidate](#invalidate) the entity afterwards.
+Each skip logs a warning on the `wenchang.core` logger with the scope, exception type, and metadata key. It never logs the entity, area, or name.
+
+To fix it, set all four keys on the object or delete it. To avoid it, write through a `MemoryStore`, as the [seed script](quickstart.md#seed) does, or set all four keys yourself. A store with an index cache does not see out-of-band writes, including repairs: [invalidate](#invalidate) the entity afterwards, or the cached listing keeps reporting the file as unreadable.
 
 ## Files per entity
 
@@ -2089,8 +2091,11 @@ Returns an object:
 | --- | --- | --- |
 | `entries` | array of file entries | Each is the common file object without `content`, in index order, up to the byte budget. |
 | `capped` | array of objects | One per area not fully returned. Empty means the index is complete. |
+| `unreadable` | array of objects | Files left out because their stored metadata cannot be read. Always listed in full. |
 
 Each `capped` object has exactly `scope` (string), `area` (string), and `omitted` (integer, files left out). Page a capped area with `list_prefix(scope, area)`.
+
+Each `unreadable` object has exactly `scope`, `area`, and `name` (strings). Such a file is not in `entries` and not in `capped`, and does not use the byte budget. Reading or writing it raises `MetadataFormatError`; `delete_file` still works. See [Writing objects out of band](storage.md#out-of-band).
 
 ### read_file
 
@@ -2114,7 +2119,7 @@ Returns the common file object. If no file exists: `NotFoundError` with reason `
 | `area` | string or null | no (default `null`) | Restrict to one area; `null` lists the whole scope. |
 | `cursor` | string or null | no (default `null`) | The `next_cursor` from the previous page, with the same `scope` and `area`. |
 
-Returns `{"entries": [...], "next_cursor": string | null}`. Entries are the common file object without `content`, in ascending storage order. A malformed cursor, or one from a different prefix, returns `InvalidArgumentError` for `cursor`. Listing is not a snapshot: a file written or deleted between two pages may or may not appear.
+Returns `{"entries": [...], "unreadable": [...], "next_cursor": string | null}`. Entries are the common file object without `content`, in ascending storage order. `unreadable` has `scope`, `area`, and `name` rows for files on this page whose stored metadata cannot be read; they are left out of `entries`. A malformed cursor, or one from a different prefix, returns `InvalidArgumentError` for `cursor`. Listing is not a snapshot: a file written or deleted between two pages may or may not appear.
 
 ### write_file
 
@@ -2500,7 +2505,8 @@ The agent loads the index first, as the prompt instructs. Nothing is stored yet.
 // get_memory_index()
 {
   "entries": [],
-  "capped": []
+  "capped": [],
+  "unreadable": []
 }
 ```
 
@@ -2563,7 +2569,8 @@ last_updated: 2026-01-01T00:00:00Z
       "last_updated": "2026-01-01T00:00:00Z"
     }
   ],
-  "capped": []
+  "capped": [],
+  "unreadable": []
 }
 ```
 
@@ -2611,7 +2618,8 @@ last_updated: 2026-01-01T00:00:00Z
       "last_updated": "2026-01-01T00:00:00Z"
     }
   ],
-  "capped": []
+  "capped": [],
+  "unreadable": []
 }
 ```
 
@@ -2938,7 +2946,8 @@ The agent loads the index and stops there.
 // get_memory_index()
 {
   "entries": [],
-  "capped": []
+  "capped": [],
+  "unreadable": []
 }
 ```
 

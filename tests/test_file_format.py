@@ -605,3 +605,35 @@ def test_file_metadata_is_frozen() -> None:
     )
     with pytest.raises(dataclasses.FrozenInstanceError):
         metadata.description = "other"  # type: ignore[misc]
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("key", [ALIASES_KEY, SOURCES_KEY])
+@pytest.mark.parametrize(
+    "raw",
+    ["[" * 100_000 + "]" * 100_000, "[" + "9" * 5000 + "]", "9" * 5000],
+    ids=["deeply-nested", "over-digit-limit-integer-in-array", "over-digit-limit-integer"],
+)
+def test_metadata_from_map_hostile_json_raises_metadata_format_error(key: str, raw: str) -> None:
+    """A deeply nested array or an integer over the digit limit in aliases or
+    sources raises MetadataFormatError naming the key, not RecursionError or
+    a bare ValueError (AIE-1643, US6.5, FR-008).
+    """
+    values = {**VALID_MAP, key: raw}
+    with pytest.raises(MetadataFormatError) as exc_info:
+        metadata_from_map(values)
+    assert exc_info.value.key == key
+    assert raw not in str(exc_info.value)
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("key", [ALIASES_KEY, SOURCES_KEY])
+def test_metadata_from_map_malformed_json_still_raises_not_valid_json(key: str) -> None:
+    """Malformed JSON still raises MetadataFormatError with the not-valid-JSON
+    detail (AIE-1643, US6.5).
+    """
+    values = {**VALID_MAP, key: "[1, 2"}
+    with pytest.raises(MetadataFormatError) as exc_info:
+        metadata_from_map(values)
+    assert exc_info.value.key == key
+    assert "not valid JSON" in str(exc_info.value)

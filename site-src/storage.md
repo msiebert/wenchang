@@ -38,13 +38,14 @@ Tool results and the index show the last one as `last_updated`, with an undersco
 
 ### Writing objects out of band {#out-of-band}
 
-Reads and listings parse all four keys and require every one. An object written another way, such as `gcloud storage cp` or the GCS console, without them raises `MetadataFormatError`, which the agent sees as an `internal` error naming a missing key, such as `aliases: missing required key`. How far that reaches depends on the tool:
+Reads and listings parse all four keys and require every one. An object written another way, such as `gcloud storage cp` or the GCS console, without valid metadata is unreadable: it fails to parse, or its `last-updated` cannot be rendered in UTC. How far that reaches depends on the tool:
 
-- **`read_file`** of that file fails. Other files read normally.
-- **`list_prefix`** fails only for a page that includes that object. Earlier pages of the same scope or area succeed.
-- **`get_memory_index`** fails outright for every caller whose grants include that entity, because it lists every object in every granted entity before it builds anything. The caller gets no index at all, not even for its other scopes.
+- **`read_file`, `write_file`, `append_line`, and `replace_fact`** on that file raise `MetadataFormatError`, which the agent sees as an `internal` error naming the problem, such as `aliases: missing required key`. Other files work normally. `delete_file` still works.
+- **`list_prefix` and `get_memory_index`** skip the file and report it under `unreadable` as a `{scope, area, name}` row. The rest of the listing is returned. Unreadable files count toward `max_files_per_entity`, do not use the `index_max_bytes` budget, and never appear under `capped`.
 
-To fix it, set all four keys on the object or delete it. To avoid it, write through a `MemoryStore`, as the [seed script](quickstart.md#seed) does, or set all four keys yourself. A store with an index cache does not see out-of-band writes; [invalidate](#invalidate) the entity afterwards.
+Each skip logs a warning on the `wenchang.core` logger with the scope, exception type, and metadata key. It never logs the entity, area, or name.
+
+To fix it, set all four keys on the object or delete it. To avoid it, write through a `MemoryStore`, as the [seed script](quickstart.md#seed) does, or set all four keys yourself. A store with an index cache does not see out-of-band writes, including repairs: [invalidate](#invalidate) the entity afterwards, or the cached listing keeps reporting the file as unreadable.
 
 ## Files per entity {#file-cap}
 

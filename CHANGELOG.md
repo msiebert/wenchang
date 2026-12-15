@@ -16,6 +16,26 @@ the policy in [docs/releasing.md](docs/releasing.md).
   now retried by the library's defaults, like every other `GcsStorage` call.
 - The storage docs explain the one-time `storage.buckets.get` 403 under
   `roles/storage.objectUser` and how to silence it.
+- `list_prefix` and `get_memory_index` no longer fail when a listed file has
+  unreadable metadata (a missing or malformed key, or a last-updated that
+  can't be rendered in UTC). They skip the file and report it in a new
+  `unreadable` field: a third field on `ListPage` and `MemoryIndex`, and an
+  `unreadable` array of `{scope, area, name}` rows in tool results and their
+  output schemas. Unreadable files are listed in full, outside the index byte
+  budget. `read_file` and the write tools still raise `MetadataFormatError`
+  for that file, and `delete_file` still works. Custom `TransportClient`s
+  must return `unreadable` in the shape the conformance suite checks, and
+  the `MemoryIndex` exact-tuple `TypeError` message now names `unreadable`
+  too.
+- Each skipped file logs a WARNING on the `wenchang.core` logger with the
+  scope, exception type, and metadata key only.
+- Cached listings gain an `"unreadable"` array on the unchanged v1 keys.
+  Older servers sharing the cache omit unreadable files until the listing is
+  invalidated or expires. A repair written straight to storage needs
+  `MemoryStore.invalidate_index` before the index shows it.
+- `metadata_from_map` now raises `MetadataFormatError` for alias or source
+  JSON that `json.loads` rejects without a decode error (too deeply nested,
+  or an integer over the digit limit).
 
 ### Fixed
 

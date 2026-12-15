@@ -537,8 +537,8 @@ def test_edge_results_validate() -> None:
 
     assert payloads[0][1]["aliases"] == []
     assert payloads[1][1]["description"] == ""
-    assert payloads[3][1] == {"entries": [], "next_cursor": None}
-    assert payloads[4][1] == {"entries": [], "capped": []}
+    assert payloads[3][1] == {"entries": [], "next_cursor": None, "unreadable": []}
+    assert payloads[4][1] == {"entries": [], "capped": [], "unreadable": []}
     for tool, payload in payloads:
         _assert_output(tool, payload)
         _assert_timestamps(payload)
@@ -564,6 +564,75 @@ def test_capped_index_validates() -> None:
         {"scope": "user", "area": "notes", "omitted": 2},
     ]
     _assert_output("get_memory_index", payload)
+
+
+_UNREADABLE_ROW = {
+    "type": "object",
+    "properties": {
+        "scope": {"type": "string"},
+        "area": {"type": "string"},
+        "name": {"type": "string"},
+    },
+    "required": ["scope", "area", "name"],
+    "additionalProperties": False,
+}
+
+
+@pytest.mark.parametrize("tool", ["get_memory_index", "list_prefix"])
+def test_output_declares_closed_unreadable_rows(tool: str) -> None:
+    """The index and list outputs require `unreadable`, an array of the closed
+    {scope, area, name} row with all three required strings (AIE-1643, US7.8).
+    """
+    output = tool_schemas()[tool].output
+
+    properties = _obj(output["properties"])
+    assert properties["unreadable"] == {"type": "array", "items": _UNREADABLE_ROW}
+    assert "unreadable" in output["required"]  # pyright: ignore[reportOperatorIssue]
+
+
+def _unreadable_payloads() -> Payloads:
+    storage = InMemoryStorage()
+    tools = MemoryTools(
+        InProcessClient(MemoryStore(storage)),
+        Identity({"user": ScopeGrant("u-1", "owner")}),
+        ScopePolicy({}),
+        source=_SOURCE,
+    )
+    tools.write_file("user", "notes", "good", f"{_FACT}\n", "Good.", [], None)
+    storage.put("user/u-1/notes/bad.md", b"x\n", {"description": "only"})
+    return [
+        ("get_memory_index", render_result(tools.get_memory_index())),
+        ("list_prefix", render_result(tools.list_prefix("user", "notes"))),
+    ]
+
+
+def test_unreadable_rows_validate_against_outputs() -> None:
+    """Rendered index and list results carrying an unreadable row validate
+    against their output schemas (AIE-1643, US7.8).
+    """
+    payloads = _unreadable_payloads()
+
+    for tool, payload in payloads:
+        assert payload["unreadable"] == [{"scope": "user", "area": "notes", "name": "bad"}]
+        _assert_output(tool, payload)
+
+
+@pytest.mark.parametrize("tool", ["get_memory_index", "list_prefix"])
+def test_unreadable_is_required_and_rows_are_closed(tool: str) -> None:
+    """A payload without `unreadable`, or with an extra or missing row key, fails
+    validation (AIE-1643, US7.8).
+    """
+    payload = dict(dict(_unreadable_payloads())[tool])
+    output = tool_schemas()[tool].output
+    assert _errors(output, payload) == []
+
+    without = {k: v for k, v in payload.items() if k != "unreadable"}
+    extra_key = {**payload, "unreadable": [{"scope": "user", "area": "notes", "name": "b", "x": 1}]}
+    missing_key = {**payload, "unreadable": [{"scope": "user", "area": "notes"}]}
+    null_area = {**payload, "unreadable": [{"scope": "user", "area": None, "name": "b"}]}
+
+    for bad in (without, extra_key, missing_key, null_area):
+        assert _errors(output, bad) != []
 
 
 def test_unparseable_path_validates() -> None:
@@ -616,6 +685,7 @@ def test_every_object_schema_is_closed() -> None:
 
     assert any(".entries.items" in where for where, _ in objects)
     assert any(".capped.items" in where for where, _ in objects)
+    assert any(".unreadable.items" in where for where, _ in objects)
     for where, obj in objects:
         assert obj.get("additionalProperties") is False, where
 
@@ -641,6 +711,16 @@ def test_rendered_keys_cover_declared_properties() -> None:
         if "capped" in properties:
             row_keys = set(properties["capped"]["items"]["properties"])
             rows = [r for p in rendered for r in cast(list[dict[str, object]], p["capped"])]
+            assert rows, name
+            assert set().union(*rows) == row_keys, name
+        if "unreadable" in properties:
+            row_keys = set(properties["unreadable"]["items"]["properties"])
+            unreadable_payloads = [*rendered, *(p for t, p in _unreadable_payloads() if t == name)]
+            rows = [
+                r
+                for p in unreadable_payloads
+                for r in cast(list[dict[str, object]], p["unreadable"])
+            ]
             assert rows, name
             assert set().union(*rows) == row_keys, name
 

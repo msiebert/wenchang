@@ -92,7 +92,8 @@ At the start of each session the agent calls `get_memory_index()`. It gets one e
       "aliases": ["chronology", "timeline"]
     }
   ],
-  "capped": []
+  "capped": [],
+  "unreadable": []
 }
 ```
 <!--html-->

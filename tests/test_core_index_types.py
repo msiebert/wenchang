@@ -9,7 +9,7 @@ from datetime import UTC, datetime
 
 import pytest
 
-from wenchang.core import CappedPrefix, FileEntry, MemoryIndex
+from wenchang.core import CappedPrefix, FileEntry, ListPage, MemoryIndex
 from wenchang.file_format import FileMetadata
 from wenchang.version_token import VersionToken
 
@@ -404,3 +404,116 @@ def test_capped_prefix_equality_and_hash() -> None:
     assert hash(CappedPrefix(PREFIX, 2)) == hash(CappedPrefix(PREFIX, 2))
     assert CappedPrefix(PREFIX, 2) != CappedPrefix(PREFIX, 3)
     assert CappedPrefix(PREFIX, 2) != CappedPrefix(OTHER_PREFIX, 2)
+
+
+# AIE-1643: MemoryIndex.unreadable and ListPage.unreadable
+
+UNREADABLE_A = "user/u-1/notes/a.md"
+UNREADABLE_B = "user/u-1/notes/b.md"
+
+
+class _UnreadableStr(str):
+    """str subclass used as an unreadable member."""
+
+
+class _UnreadableTuple(tuple[str, ...]):
+    """tuple subclass used as the unreadable field."""
+
+
+def test_memory_index_unreadable_defaults_empty_and_is_third_field() -> None:
+    """AIE-1643, US3.1: unreadable defaults to () and is the third positional field."""
+    assert MemoryIndex().unreadable == ()
+    assert type(MemoryIndex().unreadable) is tuple
+    entry = _entry()
+    cap = CappedPrefix(OTHER_PREFIX, 2)
+    index = MemoryIndex((entry,), (cap,))
+    assert index.unreadable == ()
+    positional = MemoryIndex((entry,), (cap,), (UNREADABLE_B,))
+    assert positional.unreadable == (UNREADABLE_B,)
+    assert [f.name for f in dataclasses.fields(MemoryIndex)] == ["entries", "capped", "unreadable"]
+
+
+def test_memory_index_unreadable_accepts_valid_path_and_compares_equal() -> None:
+    """AIE-1643, US3.2: a valid memory path is accepted and equal indexes compare equal."""
+    index = MemoryIndex(unreadable=(UNREADABLE_A,))
+    assert index.unreadable == (UNREADABLE_A,)
+    assert index == MemoryIndex(unreadable=(UNREADABLE_A,))
+    assert hash(index) == hash(MemoryIndex(unreadable=(UNREADABLE_A,)))
+    assert index != MemoryIndex()
+
+
+def test_memory_index_unreadable_is_frozen() -> None:
+    """AIE-1643, US3.1: assigning unreadable raises FrozenInstanceError."""
+    with pytest.raises(dataclasses.FrozenInstanceError):
+        MemoryIndex().unreadable = ()  # pyright: ignore[reportAttributeAccessIssue]
+
+
+@pytest.mark.parametrize(
+    "kwargs",
+    [
+        {"unreadable": [UNREADABLE_A]},
+        {"unreadable": _UnreadableTuple((UNREADABLE_A,))},
+        {"entries": [_entry()]},
+        {"capped": [CappedPrefix(PREFIX, 1)]},
+    ],
+)
+def test_memory_index_non_exact_tuple_message_names_all_three_fields(
+    kwargs: dict[str, object],
+) -> None:
+    """AIE-1643, US3.3: a non-exact tuple raises TypeError with the three-field message."""
+    with pytest.raises(TypeError) as excinfo:
+        MemoryIndex(**kwargs)  # pyright: ignore[reportArgumentType]
+
+    assert str(excinfo.value) == "entries, capped, and unreadable must be exact tuples"
+
+
+@pytest.mark.parametrize("member", [5, None, _UnreadableStr(UNREADABLE_A)])
+def test_memory_index_unreadable_rejects_non_exact_str_member(member: object) -> None:
+    """AIE-1643, US3.4: a member that is not an exact str raises TypeError naming its type."""
+    with pytest.raises(TypeError) as excinfo:
+        MemoryIndex(unreadable=(member,))  # pyright: ignore[reportArgumentType]
+
+    assert type(member).__name__ in str(excinfo.value)
+
+
+@pytest.mark.parametrize("member", ["nope", "user/u-1/notes/x.txt", "user/u-1/notes/"])
+def test_memory_index_unreadable_rejects_invalid_path(member: str) -> None:
+    """AIE-1643, US3.5: a member that is not a valid memory path raises ValueError."""
+    with pytest.raises(ValueError):
+        MemoryIndex(unreadable=(member,))
+
+
+def test_memory_index_unreadable_rejects_duplicate_with_repr() -> None:
+    """AIE-1643, US3.6: a repeated path raises ValueError naming the path's repr."""
+    with pytest.raises(ValueError) as excinfo:
+        MemoryIndex(unreadable=(UNREADABLE_A, UNREADABLE_A))
+
+    assert str(excinfo.value) == f"duplicate unreadable path: {UNREADABLE_A!r}"
+
+
+def test_memory_index_unreadable_rejects_path_also_in_entries() -> None:
+    """AIE-1643, US3.7: a path that is both an entry and unreadable raises ValueError."""
+    with pytest.raises(ValueError):
+        MemoryIndex(entries=(_entry(UNREADABLE_A),), unreadable=(UNREADABLE_A,))
+
+
+def test_memory_index_unreadable_does_not_enforce_sort_order() -> None:
+    """AIE-1643, US3.8: out-of-order distinct paths are accepted."""
+    index = MemoryIndex(unreadable=(UNREADABLE_B, UNREADABLE_A))
+    assert index.unreadable == (UNREADABLE_B, UNREADABLE_A)
+
+
+def test_list_page_unreadable_defaults_empty_and_is_third_field() -> None:
+    """AIE-1643, US1.7: ListPage positional (entries, cursor) has unreadable == ()
+    and a third positional argument equals the keyword form.
+    """
+    entry = _entry()
+    assert ListPage((entry,), None).unreadable == ()
+    assert ListPage((entry,), None, (UNREADABLE_B,)) == ListPage(
+        entries=(entry,), next_cursor=None, unreadable=(UNREADABLE_B,)
+    )
+    assert [f.name for f in dataclasses.fields(ListPage)] == [
+        "entries",
+        "next_cursor",
+        "unreadable",
+    ]

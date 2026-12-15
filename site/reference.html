@@ -181,9 +181,15 @@
 <td>array of objects</td>
 <td>One per area not fully returned. Empty means the index is complete.</td>
 </tr>
+<tr>
+<td><code>unreadable</code></td>
+<td>array of objects</td>
+<td>Files left out because their stored metadata cannot be read. Always listed in full.</td>
+</tr>
 </tbody>
 </table></div>
 <p>Each <code>capped</code> object has exactly <code>scope</code> (string), <code>area</code> (string), and <code>omitted</code> (integer, files left out). Page a capped area with <code>list_prefix(scope, area)</code>.</p>
+<p>Each <code>unreadable</code> object has exactly <code>scope</code>, <code>area</code>, and <code>name</code> (strings). Such a file is not in <code>entries</code> and not in <code>capped</code>, and does not use the byte budget. Reading or writing it raises <code>MetadataFormatError</code>; <code>delete_file</code> still works. See <a href="storage.html#out-of-band">Writing objects out of band</a>.</p>
 </section><section class="tool-card"><h3 id="read_file"><span>read_file</span><span class="pill pill-muted">reads</span><a class="headerlink" href="#read_file" title="Link to this section">#</a></h3><p class="sig"><span class="fn">read_file</span>(scope, area, name)</p>
 <blockquote>
 <p>Read one memory file: its content, metadata, and version. Any area may be read, including <code>system/</code>.</p>
@@ -253,7 +259,7 @@
 </tr>
 </tbody>
 </table></div>
-<p>Returns <code>{"entries": [...], "next_cursor": string | null}</code>. Entries are the common file object without <code>content</code>, in ascending storage order. A malformed cursor, or one from a different prefix, returns <code>InvalidArgumentError</code> for <code>cursor</code>. Listing is not a snapshot: a file written or deleted between two pages may or may not appear.</p>
+<p>Returns <code>{"entries": [...], "unreadable": [...], "next_cursor": string | null}</code>. Entries are the common file object without <code>content</code>, in ascending storage order. <code>unreadable</code> has <code>scope</code>, <code>area</code>, and <code>name</code> rows for files on this page whose stored metadata cannot be read; they are left out of <code>entries</code>. A malformed cursor, or one from a different prefix, returns <code>InvalidArgumentError</code> for <code>cursor</code>. Listing is not a snapshot: a file written or deleted between two pages may or may not appear.</p>
 </section><section class="tool-card"><h3 id="write_file"><span>write_file</span><span class="pill pill-muted">writes</span><a class="headerlink" href="#write_file" title="Link to this section">#</a></h3><p class="sig"><span class="fn">write_file</span>(scope, area, name, content, description, aliases, expected_version)</p>
 <blockquote>
 <p>Create a memory file or replace one whole. Pass <code>expected_version=None</code> to create a file, or the version you read to replace one. <code>description</code> (one line) and <code>aliases</code> replace the stored values; they are not merged. Content over the per-file byte ceiling is rejected with the current size and the limit; shorten it and retry. A version conflict is routine: merge your change into the content it returns and retry with its version.</p>
