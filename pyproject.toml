@@ -6,7 +6,7 @@ readme = "README.md"
 requires-python = ">=3.11"
 license = { text = "MIT" }
 dependencies = [
-    "google-cloud-storage>=2.18",
+    "google-cloud-storage>=3.14.1",
 ]
 
 [project.optional-dependencies]

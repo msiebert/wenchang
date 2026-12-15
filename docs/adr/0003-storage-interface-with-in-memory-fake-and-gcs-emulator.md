@@ -48,6 +48,9 @@ threads, along with its `Client` and `Bucket`. Evidence:
 google-cloud-storage 3.14.1. `GcsStorage` builds the client's HTTP session at
 construction. See [ADR 0027](0027-mcp-host-adapter.md) decision 7 for caveats.
 
+**Note (2026-12-14, AIE-1330).** wenchang requires
+`google-cloud-storage>=3.14.1`, the verified version or newer.
+
 **Amended (2026-11-04, AIE-1335) by [ADR 0047](0047-filesystem-storage-backend.md).**
 A third implementation, a local-filesystem backend for tests and local
 development, also sits behind the protocol and passes the same conformance

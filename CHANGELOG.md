@@ -8,6 +8,14 @@ the policy in [docs/releasing.md](docs/releasing.md).
 
 ### Changed
 
+- **Breaking:** wenchang now requires `google-cloud-storage>=3.14.1` (was
+  `>=2.18`). 3.14.1 is the version on which one shared `storage.Client` was
+  verified safe across threads; environments pinned to an older
+  google-cloud-storage, including any 2.x, must upgrade it. Python 3.11 is
+  still supported. For environments moving from 2.x, an unconditional `put` is
+  now retried by the library's defaults, like every other `GcsStorage` call.
+- The storage docs explain the one-time `storage.buckets.get` 403 under
+  `roles/storage.objectUser` and how to silence it.
 - `list_prefix` and `get_memory_index` no longer fail when a listed file has
   unreadable metadata (a missing or malformed key, or a last-updated that
   can't be rendered in UTC). They skip the file and report it in a new
@@ -28,6 +36,16 @@ the policy in [docs/releasing.md](docs/releasing.md).
 - `metadata_from_map` now raises `MetadataFormatError` for alias or source
   JSON that `json.loads` rejects without a decode error (too deeply nested,
   or an integer over the digit limit).
+
+### Fixed
+
+- `GcsStorage` now maps every error google-cloud-storage itself retries to
+  `BackendUnavailableError`, so the agent sees a `transient` error instead of
+  an `internal` one. That adds dropped or reset connections, truncated
+  responses, TLS and pool errors, a google-auth `TransportError` wrapping one
+  of those, and an `InvalidResponse` or API error with 408, 429, 500, 502,
+  503, or 504. Timeouts are reason `timeout`, the rest `unavailable`. Other
+  errors, such as a 403, still propagate as `internal`.
 
 ## [0.3.0] - 2026-12-01
 
