@@ -6,6 +6,11 @@ the policy in [docs/releasing.md](docs/releasing.md).
 
 ## [Unreleased]
 
+### Changed
+
+- The storage docs explain the one-time `storage.buckets.get` 403 under
+  `roles/storage.objectUser` and how to silence it.
+
 ## [0.3.0] - 2026-12-01
 
 ### Changed
