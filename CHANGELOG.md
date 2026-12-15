@@ -6,6 +6,8 @@ the policy in [docs/releasing.md](docs/releasing.md).
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-15
+
 ### Added
 
 - `tool_names`, an optional mapping from default tool name to the name an
@@ -27,26 +29,14 @@ the policy in [docs/releasing.md](docs/releasing.md).
 
 ### Changed
 
-- The memory prompt now refuses to store health or medical information about
-  anyone, not only the user's own diagnoses, and other private matters about
-  anyone, such as relationships, household events, bereavement, and legal or
-  money trouble; only a practical effect on how to help is stored, never the
-  matter or the reason. Adopters see the change in `build_memory_prompt`
-  output. New eval scenarios cover a teammate's health detail, a relative's
-  personal situation, a breakup and money or legal trouble mentioned in
-  passing, and checks that work identifiers, benign personal context, and a
-  dietary preference are still stored. The write tools' description preamble
-  names the same refusal.
 - **Breaking:** wenchang now requires `google-cloud-storage>=3.14.1` (was
   `>=2.18`). 3.14.1 is the version on which one shared `storage.Client` was
   verified safe across threads; environments pinned to an older
   google-cloud-storage, including any 2.x, must upgrade it. Python 3.11 is
   still supported. For environments moving from 2.x, an unconditional `put` is
   now retried by the library's defaults, like every other `GcsStorage` call.
-- The storage docs explain the one-time `storage.buckets.get` 403 under
-  `roles/storage.objectUser` and how to silence it.
-- `list_prefix` and `get_memory_index` no longer fail when a listed file has
-  unreadable metadata (a missing or malformed key, or a last-updated that
+- **Breaking:** `list_prefix` and `get_memory_index` no longer fail when a
+  listed file has unreadable metadata (a missing or malformed key, or a last-updated that
   can't be rendered in UTC). They skip the file and report it in a new
   `unreadable` field: a third field on `ListPage` and `MemoryIndex`, and an
   `unreadable` array of `{scope, area, name}` rows in tool results and their
@@ -73,6 +63,18 @@ the policy in [docs/releasing.md](docs/releasing.md).
   Passing both `tool_prefix` and `tool_names` raises `ValueError`.
 - The 2000-character tool description limit is measured on the text with
   renamed tools.
+- The memory prompt now refuses to store health or medical information about
+  anyone, not only the user's own diagnoses, and other private matters about
+  anyone, such as relationships, household events, bereavement, and legal or
+  money trouble; only a practical effect on how to help is stored, never the
+  matter or the reason. Adopters see the change in `build_memory_prompt`
+  output. New eval scenarios cover a teammate's health detail, a relative's
+  personal situation, a breakup and money or legal trouble mentioned in
+  passing, and checks that work identifiers, benign personal context, and a
+  dietary preference are still stored. The write tools' description preamble
+  names the same refusal.
+- The storage docs explain the one-time `storage.buckets.get` 403 under
+  `roles/storage.objectUser` and how to silence it.
 
 ### Fixed
 
@@ -217,7 +219,8 @@ First tagged release.
   integration path (new MCP server, existing MCP server, no MCP), with
   `llms.txt` for agents.
 
-[Unreleased]: https://github.com/msiebert/wenchang/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/msiebert/wenchang/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/msiebert/wenchang/releases/tag/v0.4.0
 [0.3.0]: https://github.com/msiebert/wenchang/releases/tag/v0.3.0
 [0.2.0]: https://github.com/msiebert/wenchang/releases/tag/v0.2.0
 [0.1.1]: https://github.com/msiebert/wenchang/releases/tag/v0.1.1
