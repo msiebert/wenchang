@@ -13,19 +13,19 @@ Install with the extra: `pip install "wenchang[mcp] @ git+https://github.com/msi
 
 ## Register the tools {#register}
 
-`register_memory_tools` takes the server, then keyword arguments: `prompt`, `client`, `resolver`, `policy`, `credentials_from_context`, `source`, and optionally `slots`, `product`, `tool_prefix`, and `on_call`. Pass `slots` so the tool descriptions carry the core memory guidance; see [Where the guidance goes](integrate-new-server.md#guidance). They mean the same as for [`build_server`](integrate-new-server.md#arguments), except that you pass the prompt text instead of the slots.
+`register_memory_tools` takes the server, then keyword arguments: `prompt`, `client`, `resolver`, `policy`, `credentials_from_context`, `source`, and optionally `slots`, `product`, `tool_prefix`, `tool_names`, and `on_call`. Pass `slots` so the tool descriptions carry the core memory guidance; see [Where the guidance goes](integrate-new-server.md#guidance). They mean the same as for [`build_server`](integrate-new-server.md#arguments), except that you pass the prompt text instead of the slots.
 
 <!--include python custom_embed.py-->
 
 ## The prompt {#prompt}
 
-The agent needs the memory prompt as well as the tools. `memory_instructions(slots)` returns it. Pass the same text as the server's `instructions` and as `prompt`; `prompt` is what the `wenchang://memory-prompt` resource serves, for clients that ignore `instructions`. If your server already has instructions, include the memory prompt in them; [Customizing the prompts](prompts.md#fixed) shows how to append sections of your own.
+The agent needs the memory prompt as well as the tools. `memory_instructions(slots)` returns it. If you set `tool_names`, build it with `memory_instructions(slots, tool_names=...)` so it names the tools you registered; with `tool_prefix`, pass `tool_names=prefixed_tool_names(prefix)` (from `wenchang.tool_names`). `register_memory_tools` logs a warning if `prompt` still names a renamed tool by its default name. Pass the same text as the server's `instructions` and as `prompt`; `prompt` is what the `wenchang://memory-prompt` resource serves, for clients that ignore `instructions`. If your server already has instructions, include the memory prompt in them; [Customizing the prompts](prompts.md#fixed) shows how to append sections of your own.
 
 After registering, `register_memory_tools` checks the server's `instructions`. If they do not contain `prompt`, it logs a warning on the `wenchang.mcp` logger and registers anyway.
 
 ## Name collisions {#collisions}
 
-`MCPServer` only logs a duplicate tool or resource, so `register_memory_tools` checks first. If any memory tool name or the resource URI is already registered on the server, it raises `ValueError("cannot register memory tools: already registered on the server: ...")`, naming each collision, and registers nothing. Set `tool_prefix` to register the tools as `{tool_prefix}_read_file` and so on. The resource URI has no prefix, so a server holds one memory prompt resource.
+`MCPServer` only logs a duplicate tool or resource, so `register_memory_tools` checks first. If any memory tool name or the resource URI is already registered on the server, it raises `ValueError("cannot register memory tools: already registered on the server: ...")`, naming each collision, and registers nothing. Set `tool_prefix` to register the tools as `{tool_prefix}_read_file` and so on, or `tool_names` to rename only the tools that collide, such as `tool_names={"read_file": "memory_read_file"}`. Pass one or the other; both raise `ValueError`. The resource URI has no prefix, so a server holds one memory prompt resource.
 
 Any invalid argument also raises before anything is registered.
 

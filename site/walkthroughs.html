@@ -90,7 +90,8 @@
 <p>The agent loads the index first, as the prompt instructs. Nothing is stored yet.</p>
 <div class="toolcall"><div class="tc-head"><span class="arrow">&rarr;</span><code>get_memory_index()</code></div><div class="tc-rhead"><span class="arrow">&larr;</span><span>result</span></div><pre class="highlight"><code><span class="p">{</span>
 <span class="w">  </span><span class="nt">"entries"</span><span class="p">:</span><span class="w"> </span><span class="p">[],</span>
-<span class="w">  </span><span class="nt">"capped"</span><span class="p">:</span><span class="w"> </span><span class="p">[]</span>
+<span class="w">  </span><span class="nt">"capped"</span><span class="p">:</span><span class="w"> </span><span class="p">[],</span>
+<span class="w">  </span><span class="nt">"unreadable"</span><span class="p">:</span><span class="w"> </span><span class="p">[]</span>
 <span class="p">}</span></code></pre></div>
 <p>User-scope writes need no ask, so it files the fact right away. <code>expected_version</code> is <code>null</code> because the file does not exist.</p>
 <div class="toolcall"><div class="tc-head"><span class="arrow">&rarr;</span><code>write_file</code></div><pre class="highlight"><code><span class="p">{</span>
@@ -132,7 +133,8 @@
 <span class="w">      </span><span class="nt">"last_updated"</span><span class="p">:</span><span class="w"> </span><span class="s2">"2026-01-01T00:00:00Z"</span>
 <span class="w">    </span><span class="p">}</span>
 <span class="w">  </span><span class="p">],</span>
-<span class="w">  </span><span class="nt">"capped"</span><span class="p">:</span><span class="w"> </span><span class="p">[]</span>
+<span class="w">  </span><span class="nt">"capped"</span><span class="p">:</span><span class="w"> </span><span class="p">[],</span>
+<span class="w">  </span><span class="nt">"unreadable"</span><span class="p">:</span><span class="w"> </span><span class="p">[]</span>
 <span class="p">}</span></code></pre></div>
 <p>The description is relevant to drafting prose, so the agent opens the file.</p>
 <div class="toolcall"><div class="tc-head"><span class="arrow">&rarr;</span><code>read_file</code></div><pre class="highlight"><code><span class="p">{</span><span class="w"> </span><span class="nt">"scope"</span><span class="p">:</span><span class="w"> </span><span class="s2">"user"</span><span class="p">,</span><span class="w"> </span><span class="nt">"area"</span><span class="p">:</span><span class="w"> </span><span class="s2">"preferences"</span><span class="p">,</span><span class="w"> </span><span class="nt">"name"</span><span class="p">:</span><span class="w"> </span><span class="s2">"prose-style"</span><span class="w"> </span><span class="p">}</span></code></pre><div class="tc-rhead"><span class="arrow">&larr;</span><span>result: the same fields as the write result above, plus content</span></div></div>
@@ -158,7 +160,8 @@
 <span class="w">      </span><span class="nt">"last_updated"</span><span class="p">:</span><span class="w"> </span><span class="s2">"2026-01-01T00:00:00Z"</span>
 <span class="w">    </span><span class="p">}</span>
 <span class="w">  </span><span class="p">],</span>
-<span class="w">  </span><span class="nt">"capped"</span><span class="p">:</span><span class="w"> </span><span class="p">[]</span>
+<span class="w">  </span><span class="nt">"capped"</span><span class="p">:</span><span class="w"> </span><span class="p">[],</span>
+<span class="w">  </span><span class="nt">"unreadable"</span><span class="p">:</span><span class="w"> </span><span class="p">[]</span>
 <span class="p">}</span></code></pre></div>
 <p>The alias <code>chronology</code> matches the user's word. The agent appends one fact line to that file and passes the version it read. It does not create a second timeline.</p>
 <p>Before that call lands, Diya, the editor, adds a line to the same file from her own session. The file moves to version <code>"2"</code>. Tianlong's call, which still names version <code>"1"</code>, comes back as a recoverable error. It carries the current content and version.</p>
@@ -338,7 +341,8 @@
 <p>The agent loads the index and stops there.</p>
 <div class="toolcall"><div class="tc-head"><span class="arrow">&rarr;</span><code>get_memory_index()</code></div><div class="tc-rhead"><span class="arrow">&larr;</span><span>result</span></div><pre class="highlight"><code><span class="p">{</span>
 <span class="w">  </span><span class="nt">"entries"</span><span class="p">:</span><span class="w"> </span><span class="p">[],</span>
-<span class="w">  </span><span class="nt">"capped"</span><span class="p">:</span><span class="w"> </span><span class="p">[]</span>
+<span class="w">  </span><span class="nt">"capped"</span><span class="p">:</span><span class="w"> </span><span class="p">[],</span>
+<span class="w">  </span><span class="nt">"unreadable"</span><span class="p">:</span><span class="w"> </span><span class="p">[]</span>
 <span class="p">}</span></code></pre></div>
 <p>No write tool is called.</p>
 <blockquote class="msg msg-agent">

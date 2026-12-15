@@ -68,7 +68,7 @@ PAGES = [
         "nav": "New MCP server",
         "parent": "integrate",
         "title": "Integrate: a new MCP server",
-        "description": "build_server arguments, stdio and streamable HTTP, credentials_from_context, product, tool_prefix, source, and on_call.",
+        "description": "build_server arguments, stdio and streamable HTTP, credentials_from_context, product, tool_prefix, tool_names, source, and on_call.",
         "toc": True,
     },
     {
@@ -105,7 +105,7 @@ PAGES = [
         "slug": "prompts",
         "nav": "Prompts",
         "title": "Customizing the prompts",
-        "description": "The four prompt slots, the fixed prompt sections, the full prompt text, and the product, tool_prefix, and source settings.",
+        "description": "The four prompt slots, the fixed prompt sections, the full prompt text, and the product, tool_prefix, tool_names, and source settings.",
         "toc": True,
     },
     {

@@ -4,17 +4,17 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Customizing the prompts</title>
-<meta name="description" content="The four prompt slots, the fixed prompt sections, the full prompt text, and the product, tool_prefix, and source settings.">
+<meta name="description" content="The four prompt slots, the fixed prompt sections, the full prompt text, and the product, tool_prefix, tool_names, and source settings.">
 <link rel="canonical" href="https://msiebert.github.io/wenchang/prompts.html">
 <link rel="alternate" type="text/markdown" href="prompts.md" title="Markdown version of this page">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="wenchang">
 <meta property="og:title" content="Customizing the prompts">
-<meta property="og:description" content="The four prompt slots, the fixed prompt sections, the full prompt text, and the product, tool_prefix, and source settings.">
+<meta property="og:description" content="The four prompt slots, the fixed prompt sections, the full prompt text, and the product, tool_prefix, tool_names, and source settings.">
 <meta property="og:url" content="https://msiebert.github.io/wenchang/prompts.html">
 <meta name="twitter:card" content="summary">
 <meta name="twitter:title" content="Customizing the prompts">
-<meta name="twitter:description" content="The four prompt slots, the fixed prompt sections, the full prompt text, and the product, tool_prefix, and source settings.">
+<meta name="twitter:description" content="The four prompt slots, the fixed prompt sections, the full prompt text, and the product, tool_prefix, tool_names, and source settings.">
 <meta name="color-scheme" content="light dark">
 <meta name="theme-color" media="(prefers-color-scheme: light)" content="#e5e9e1">
 <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#151c1d">
@@ -436,10 +436,11 @@ the user says it is wrong, correct it as the curated-content section describes.
 </code></pre></div>
 
 <h2 id="naming">Names on the tools<a class="headerlink" href="#naming" title="Link to this section">#</a></h2>
-<p>Three arguments name your deployment. <code>build_server</code> and <code>register_memory_tools</code> take all three; without MCP, <code>bind_tools</code> takes <code>product</code> and <code>source</code>, and <code>tool_schemas</code> takes <code>product</code>.</p>
+<p>Four arguments name your deployment. <code>build_server</code> and <code>register_memory_tools</code> take all four; without MCP, <code>bind_tools</code> takes <code>product</code>, <code>tool_names</code>, and <code>source</code>, and <code>tool_schemas</code> takes <code>product</code> and <code>tool_names</code>.</p>
 <ul>
 <li><strong><code>product</code></strong> (optional) puts your product's name in the first line of each tool description, so each tool says whose memory it is. With <code>product="Inkwell"</code>, <code>append_line</code> begins "Add one fact line to the end of an existing Inkwell memory file." Without it, descriptions are the tools' docstrings. It must be one non-empty line.</li>
-<li><strong><code>tool_prefix</code></strong> (optional) registers the tools as <code>{tool_prefix}_get_memory_index</code>, <code>{tool_prefix}_read_file</code>, and so on. Use it if the server already has tools with those names, or if one server hosts several memories. It must be 1 to 64 letters, digits, <code>_</code> or <code>-</code>, starting and ending with a letter or digit.</li>
+<li><strong><code>tool_prefix</code></strong> (optional) registers the tools as <code>{tool_prefix}_get_memory_index</code>, <code>{tool_prefix}_read_file</code>, and so on. Use it if the server already has tools with those names, or if one server hosts several memories. It must be 1 to 64 letters, digits, <code>_</code> or <code>-</code>, starting and ending with a letter or digit. It is shorthand for <code>tool_names=prefixed_tool_names(tool_prefix)</code>, so the prompt, descriptions, and error messages name the prefixed tools.</li>
+<li><strong><code>tool_names</code></strong> (optional) maps default tool names to the names you register, such as <code>{"read_file": "memory_read_file"}</code>; tools you leave out keep their names. Use it to rename only some tools or to give each its own name. Each name follows the <code>tool_prefix</code> rule, and two tools cannot share one. Every tool name in the library's prompt text, descriptions, and error guidance is rendered with the mapping; your slot text and <code>product</code> are never rewritten, so write your own text with the names you chose. Pass the same mapping to <code>memory_instructions</code> or <code>build_memory_prompt</code>. Passing both <code>tool_prefix</code> and <code>tool_names</code> raises <code>ValueError</code>.</li>
 <li><strong><code>source</code></strong> (required) is the surface name written to each file's <code>sources</code> metadata. It does not appear in the prompt.</li>
 </ul>
 <p>Next: <a href="identity.html">Identity and multi-tenant auth</a>.</p>

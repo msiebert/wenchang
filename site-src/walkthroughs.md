@@ -25,7 +25,8 @@ The agent loads the index first, as the prompt instructs. Nothing is stored yet.
 // get_memory_index()
 {
   "entries": [],
-  "capped": []
+  "capped": [],
+  "unreadable": []
 }
 ```
 
@@ -88,7 +89,8 @@ last_updated: 2026-01-01T00:00:00Z
       "last_updated": "2026-01-01T00:00:00Z"
     }
   ],
-  "capped": []
+  "capped": [],
+  "unreadable": []
 }
 ```
 
@@ -136,7 +138,8 @@ last_updated: 2026-01-01T00:00:00Z
       "last_updated": "2026-01-01T00:00:00Z"
     }
   ],
-  "capped": []
+  "capped": [],
+  "unreadable": []
 }
 ```
 
@@ -463,7 +466,8 @@ The agent loads the index and stops there.
 // get_memory_index()
 {
   "entries": [],
-  "capped": []
+  "capped": [],
+  "unreadable": []
 }
 ```
 

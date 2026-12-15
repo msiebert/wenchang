@@ -69,6 +69,8 @@
 </li>
 <li><a href="#resource">The memory prompt resource</a>
 </li>
+<li><a href="#tool-names">Tool names</a>
+</li>
 <li><a href="#errors">Errors</a>
 <ul>
 <li><a href="#invalid-argument">InvalidArgumentError</a></li>
@@ -90,7 +92,7 @@
 <h1 id="tool-and-error-reference">Tool and error reference<a class="headerlink" href="#tool-and-error-reference" title="Link to this section">#</a></h1>
 <p>Version 0.3.0. Everything here is taken from the source: the tool layer (<code>wenchang.tools</code>, <code>wenchang.schemas</code>, <code>wenchang.mcp</code>), the core store (<code>wenchang.core</code>), and storage (<code>wenchang.storage</code>). Paths, scopes, metadata, versions, and limits are explained in <a href="concepts.html">Concepts</a>. How to wire the tools in is under <a href="integrate.html">Integrate</a>, and how to run storage is in <a href="storage.html">Storage and operations</a>.</p>
 <h2 id="tools">Tools<a class="headerlink" href="#tools" title="Link to this section">#</a></h2>
-<p>Seven tools. With <code>tool_prefix</code> set, each is registered as <code>{tool_prefix}_{name}</code>. All results are JSON objects; all failures are rendered as described under <a href="#errors">errors</a>. In every tool, <code>scope</code>, <code>area</code>, and <code>name</code> are strings, and <code>expected_version</code> is a string (the <code>version</code> from a prior result).</p>
+<p>Seven tools. With <code>tool_prefix</code> set, each is registered as <code>{tool_prefix}_{name}</code>; with <code>tool_names</code> set, each is registered under the name you map it to (see <a href="prompts.html#naming">Names on the tools</a>). The names below are the defaults. All results are JSON objects; all failures are rendered as described under <a href="#errors">errors</a>. In every tool, <code>scope</code>, <code>area</code>, and <code>name</code> are strings, and <code>expected_version</code> is a string (the <code>version</code> from a prior result).</p>
 <p>Common file object. <code>read_file</code> returns it whole; only <code>read_file</code> carries <code>content</code>. <code>write_file</code>, <code>append_line</code>, and <code>replace_fact</code> return it without <code>content</code> on success, like an index entry:</p>
 <div class="table-wrap"><table>
 <thead>
@@ -181,9 +183,15 @@
 <td>array of objects</td>
 <td>One per area not fully returned. Empty means the index is complete.</td>
 </tr>
+<tr>
+<td><code>unreadable</code></td>
+<td>array of objects</td>
+<td>Files left out because their stored metadata cannot be read. Always listed in full.</td>
+</tr>
 </tbody>
 </table></div>
 <p>Each <code>capped</code> object has exactly <code>scope</code> (string), <code>area</code> (string), and <code>omitted</code> (integer, files left out). Page a capped area with <code>list_prefix(scope, area)</code>.</p>
+<p>Each <code>unreadable</code> object has exactly <code>scope</code>, <code>area</code>, and <code>name</code> (strings). Such a file is not in <code>entries</code> and not in <code>capped</code>, and does not use the byte budget. Reading or writing it raises <code>MetadataFormatError</code>; <code>delete_file</code> still works. See <a href="storage.html#out-of-band">Writing objects out of band</a>.</p>
 </section><section class="tool-card"><h3 id="read_file"><span>read_file</span><span class="pill pill-muted">reads</span><a class="headerlink" href="#read_file" title="Link to this section">#</a></h3><p class="sig"><span class="fn">read_file</span>(scope, area, name)</p>
 <blockquote>
 <p>Read one memory file: its content, metadata, and version. Any area may be read, including <code>system/</code>.</p>
@@ -253,7 +261,7 @@
 </tr>
 </tbody>
 </table></div>
-<p>Returns <code>{"entries": [...], "next_cursor": string | null}</code>. Entries are the common file object without <code>content</code>, in ascending storage order. A malformed cursor, or one from a different prefix, returns <code>InvalidArgumentError</code> for <code>cursor</code>. Listing is not a snapshot: a file written or deleted between two pages may or may not appear.</p>
+<p>Returns <code>{"entries": [...], "unreadable": [...], "next_cursor": string | null}</code>. Entries are the common file object without <code>content</code>, in ascending storage order. <code>unreadable</code> has <code>scope</code>, <code>area</code>, and <code>name</code> rows for files on this page whose stored metadata cannot be read; they are left out of <code>entries</code>. A malformed cursor, or one from a different prefix, returns <code>InvalidArgumentError</code> for <code>cursor</code>. Listing is not a snapshot: a file written or deleted between two pages may or may not appear.</p>
 </section><section class="tool-card"><h3 id="write_file"><span>write_file</span><span class="pill pill-muted">writes</span><a class="headerlink" href="#write_file" title="Link to this section">#</a></h3><p class="sig"><span class="fn">write_file</span>(scope, area, name, content, description, aliases, expected_version)</p>
 <blockquote>
 <p>Create a memory file or replace one whole. Pass <code>expected_version=None</code> to create a file, or the version you read to replace one. <code>description</code> (one line) and <code>aliases</code> replace the stored values; they are not merged. Content over the per-file byte ceiling is rejected with the current size and the limit; shorten it and retry. A version conflict is routine: merge your change into the content it returns and retry with its version.</p>
@@ -481,11 +489,11 @@
 </section><h2 id="schemas">Tool schemas<a class="headerlink" href="#schemas" title="Link to this section">#</a></h2>
 <p><code>wenchang.schemas</code> (in the base package) describes each tool for frameworks other than MCP:</p>
 <ul>
-<li><code>tool_schemas(product=None) -&gt; Mapping[str, ToolSchema]</code>: one read-only entry per tool, in <code>wenchang.tools.TOOL_NAMES</code> order.</li>
-<li><code>ToolSchema</code>: <code>name</code>, <code>description</code>, <code>input</code>, <code>output</code>, and <code>error</code>, the last three JSON Schema draft 2020-12 dicts.</li>
+<li><code>tool_schemas(product=None, *, tool_names=None) -&gt; Mapping[str, ToolSchema]</code>: one read-only entry per tool, in <code>wenchang.tools.TOOL_NAMES</code> order. The keys are always the default names.</li>
+<li><code>ToolSchema</code>: <code>name</code> (the tool's name, the mapped name when <code>tool_names</code> is given), <code>description</code>, <code>input</code>, <code>output</code>, and <code>error</code>, the last three JSON Schema draft 2020-12 dicts.</li>
 <li><code>error_schema() -&gt; dict</code>: the schema shared by every <code>render_error</code> payload.</li>
 </ul>
-<p><code>wenchang.tools.tool_descriptions(product=None) -&gt; Mapping[str, str]</code> returns each tool's description by name, in <code>TOOL_NAMES</code> order, without binding a session. With <code>product</code>, each first line names it. It is the same text as <code>ToolSchema.description</code> and <code>MemoryTools.descriptions()</code>.</p>
+<p><code>wenchang.tools.tool_descriptions(product=None, *, tool_names=None) -&gt; Mapping[str, str]</code> returns each tool's description by default name, in <code>TOOL_NAMES</code> order, without binding a session. With <code>product</code>, each first line names it. With <code>tool_names</code>, every tool name in the text is the mapped one. It is the same text as <code>ToolSchema.description</code> and <code>MemoryTools.descriptions()</code>.</p>
 <p><a href="integrate-without-mcp.html#schemas">Tool schemas</a> explains each field and how to register the tools with them.</p>
 <h2 id="resource">The memory prompt resource<a class="headerlink" href="#resource" title="Link to this section">#</a></h2>
 <p>The server exposes the assembled memory prompt as an MCP resource:</p>
@@ -516,9 +524,19 @@
 </tbody>
 </table></div>
 <p>Clients that drop server <code>instructions</code> can read the resource instead. Over MCP, a successful <code>get_memory_index</code> call also returns the same prompt as a second text content block.</p>
-<p><code>wenchang.mcp.mcp_tool_descriptions(slots=None, product=None) -&gt; Mapping[str, str]</code> returns the tool descriptions the MCP server registers: the core descriptions plus the guidance preamble (see <a href="integrate-new-server.html#guidance">Where the guidance goes</a>). With <code>slots</code>, <code>get_memory_index</code> starts with <code>slots.purpose</code>. <code>wenchang.mcp.MAX_TOOL_DESCRIPTION_CHARS</code> is 2000; <code>build_server</code> and <code>register_memory_tools</code> raise <code>ValueError</code> at startup if a description exceeds it. <code>register_memory_tools</code> takes an optional <code>slots</code> keyword for this. The prompt is markdown with <code>##</code> headings and no H1; see <a href="prompts.html#fixed">Customizing the prompts</a> for its sections.</p>
+<p><code>wenchang.mcp.mcp_tool_descriptions(slots=None, product=None, *, tool_names=None) -&gt; Mapping[str, str]</code> returns the tool descriptions the MCP server registers: the core descriptions plus the guidance preamble (see <a href="integrate-new-server.html#guidance">Where the guidance goes</a>). With <code>slots</code>, <code>get_memory_index</code> starts with <code>slots.purpose</code>. <code>wenchang.mcp.MAX_TOOL_DESCRIPTION_CHARS</code> is 2000, measured on the text with renamed tools; <code>build_server</code> and <code>register_memory_tools</code> raise <code>ValueError</code> at startup if a description exceeds it. <code>register_memory_tools</code> takes an optional <code>slots</code> keyword for this. The prompt is markdown with <code>##</code> headings and no H1; see <a href="prompts.html#fixed">Customizing the prompts</a> for its sections.</p>
+<h2 id="tool-names">Tool names<a class="headerlink" href="#tool-names" title="Link to this section">#</a></h2>
+<p><code>wenchang.tool_names</code> holds the tool-name mapping used by every function that takes <code>tool_names</code>:</p>
+<ul>
+<li><code>TOOL_NAMES</code>: the seven default names, in order.</li>
+<li><code>TOOL_NAME_RULE</code> and <code>TOOL_PREFIX_RULE</code>: the rule text in the <code>ValueError</code> messages. A name or prefix is 1 to 64 letters, digits, <code>_</code> or <code>-</code>, starting and ending with a letter or digit.</li>
+<li><code>resolve_tool_names(tool_names) -&gt; Mapping[str, str]</code>: validates a mapping keyed by default name and returns every tool's name, read-only, in <code>TOOL_NAMES</code> order. Unmapped tools keep their default names. It raises <code>ValueError</code> for an unknown key, an invalid name, or two tools sharing a name.</li>
+<li><code>prefixed_tool_names(prefix) -&gt; Mapping[str, str]</code>: every tool as <code>{prefix}_{name}</code>. <code>tool_prefix</code> is shorthand for this mapping.</li>
+<li><code>render_tool_names(text, tool_names=None) -&gt; str</code>: replaces each default tool name in <code>text</code> with its mapped name.</li>
+</ul>
+<p>Passing both <code>tool_prefix</code> and <code>tool_names</code> raises <code>ValueError</code>. Adopter text, such as slot values and <code>product</code>, is never rewritten.</p>
 <h2 id="errors">Errors<a class="headerlink" href="#errors" title="Link to this section">#</a></h2>
-<p>Every failure renders through <code>render_error</code>. Over MCP it is the payload of an error result (<code>isError</code> true); without MCP you call <code>render_error</code> yourself. The payload has this shape:</p>
+<p>Every failure renders through <code>render_error</code>. Over MCP it is the payload of an error result (<code>isError</code> true); without MCP you call <code>render_error</code> yourself (<code>render_error(exc, *, tool_names=None)</code>; with <code>tool_names</code>, the guidance in <code>message</code> names your tools). The payload has this shape:</p>
 <div class="highlight"><pre><span></span><code><span class="p">{</span>
 <span class="w">  </span><span class="nt">"error"</span><span class="p">:</span><span class="w"> </span><span class="s2">"VersionConflictError"</span><span class="p">,</span>
 <span class="w">  </span><span class="nt">"category"</span><span class="p">:</span><span class="w"> </span><span class="s2">"recoverable"</span><span class="p">,</span>
@@ -736,7 +754,7 @@
 <tr>
 <td><code>tool</code></td>
 <td>Registered tool name, prefix included.</td>
-<td>Bare method name, such as <code>read_file</code>.</td>
+<td>Method name, such as <code>read_file</code>; the mapped name when <code>bind_tools</code> has <code>tool_names</code>.</td>
 </tr>
 <tr>
 <td><code>arguments</code></td>
@@ -895,6 +913,8 @@
 <li><a href="#schemas">Tool schemas</a>
 </li>
 <li><a href="#resource">The memory prompt resource</a>
+</li>
+<li><a href="#tool-names">Tool names</a>
 </li>
 <li><a href="#errors">Errors</a>
 <ul>

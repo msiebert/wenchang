@@ -4,7 +4,7 @@ Date: 2026-10-01
 
 ## Status
 
-Accepted
+Accepted. Amended by [ADR 0052](0052-unreadable-files-in-list-and-index-results.md).
 
 ## Context
 

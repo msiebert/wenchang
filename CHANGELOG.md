@@ -6,6 +6,25 @@ the policy in [docs/releasing.md](docs/releasing.md).
 
 ## [Unreleased]
 
+### Added
+
+- `tool_names`, an optional mapping from default tool name to the name an
+  adopter registers it under (for example `{"read_file": "memory_read_file"}`),
+  accepted keyword-only by `build_memory_prompt`, `memory_instructions`,
+  `tool_descriptions`, `mcp_tool_descriptions`, `tool_schemas`, `bind_tools`,
+  `render_error`, `register_memory_tools`, and `build_server`. Unmapped tools
+  keep their names. Every tool name in the library's prompt text, descriptions,
+  and error guidance is rendered with the mapping; slot text and `product` are
+  never rewritten. `ToolSchema.name` and, when `bind_tools` has a mapping,
+  `ToolCallRecord.tool` carry the mapped name. Unknown keys, invalid names, and
+  two tools sharing a name raise `ValueError`.
+- The `wenchang.tool_names` module: `TOOL_NAMES`, `TOOL_NAME_RULE`,
+  `TOOL_PREFIX_RULE`, `resolve_tool_names`, `render_tool_names`, and
+  `prefixed_tool_names(prefix)`.
+- `register_memory_tools` logs a warning when `prompt` still names a renamed
+  tool by its default name. Build it with
+  `memory_instructions(slots, tool_names=...)`.
+
 ### Changed
 
 - The memory prompt now refuses to store health or medical information about
@@ -16,7 +35,58 @@ the policy in [docs/releasing.md](docs/releasing.md).
   output. New eval scenarios cover a teammate's health detail, a relative's
   personal situation, a breakup and money or legal trouble mentioned in
   passing, and checks that work identifiers, benign personal context, and a
-  dietary preference are still stored.
+  dietary preference are still stored. The write tools' description preamble
+  names the same refusal.
+- **Breaking:** wenchang now requires `google-cloud-storage>=3.14.1` (was
+  `>=2.18`). 3.14.1 is the version on which one shared `storage.Client` was
+  verified safe across threads; environments pinned to an older
+  google-cloud-storage, including any 2.x, must upgrade it. Python 3.11 is
+  still supported. For environments moving from 2.x, an unconditional `put` is
+  now retried by the library's defaults, like every other `GcsStorage` call.
+- The storage docs explain the one-time `storage.buckets.get` 403 under
+  `roles/storage.objectUser` and how to silence it.
+- `list_prefix` and `get_memory_index` no longer fail when a listed file has
+  unreadable metadata (a missing or malformed key, or a last-updated that
+  can't be rendered in UTC). They skip the file and report it in a new
+  `unreadable` field: a third field on `ListPage` and `MemoryIndex`, and an
+  `unreadable` array of `{scope, area, name}` rows in tool results and their
+  output schemas. Unreadable files are listed in full, outside the index byte
+  budget. `read_file` and the write tools still raise `MetadataFormatError`
+  for that file, and `delete_file` still works. Custom `TransportClient`s
+  must return `unreadable` in the shape the conformance suite checks, and
+  the `MemoryIndex` exact-tuple `TypeError` message now names `unreadable`
+  too.
+- Each skipped file logs a WARNING on the `wenchang.core` logger with the
+  scope, exception type, and metadata key only.
+- Cached listings gain an `"unreadable"` array on the unchanged v1 keys.
+  Older servers sharing the cache omit unreadable files until the listing is
+  invalidated or expires. A repair written straight to storage needs
+  `MemoryStore.invalidate_index` before the index shows it.
+- `metadata_from_map` now raises `MetadataFormatError` for alias or source
+  JSON that `json.loads` rejects without a decode error (too deeply nested,
+  or an integer over the digit limit).
+- `tool_prefix` is now shorthand for `tool_names=prefixed_tool_names(prefix)`.
+  With a prefix, the tool descriptions, the `build_server` prompt, and error
+  messages name the prefixed tools instead of the default names. Adopters that
+  pass `tool_prefix` to `register_memory_tools` should build their prompt with
+  `memory_instructions(slots, tool_names=prefixed_tool_names(prefix))`.
+  Passing both `tool_prefix` and `tool_names` raises `ValueError`.
+- The 2000-character tool description limit is measured on the text with
+  renamed tools.
+
+### Fixed
+
+- `google-auth>=2.26.1`, `google-resumable-media>=2.7.2`, and
+  `urllib3>=1.26` are now declared runtime dependencies, since `GcsStorage`
+  imports them directly. The floors match what google-cloud-storage 3.14.1 and
+  `requests` already require, so resolved environments do not change.
+- `GcsStorage` now maps every error google-cloud-storage itself retries to
+  `BackendUnavailableError`, so the agent sees a `transient` error instead of
+  an `internal` one. That adds dropped or reset connections, truncated
+  responses, TLS and pool errors, a google-auth `TransportError` wrapping one
+  of those, and an `InvalidResponse` or API error with 408, 429, 500, 502,
+  503, or 504. Timeouts are reason `timeout`, the rest `unavailable`. Other
+  errors, such as a 403, still propagate as `internal`.
 
 ## [0.3.0] - 2026-12-01
 

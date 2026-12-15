@@ -517,17 +517,22 @@ BAD_PRODUCTS: list[object] = [
 
 
 def test_tool_descriptions_is_exported_with_signature() -> None:
-    """tool_descriptions is public with signature (product: str | None = None)
-    -> Mapping[str, str] (AIE-1060, US1.1).
+    """tool_descriptions is public with signature (product: str | None = None, *,
+    tool_names: Mapping[str, str] | None = None) -> Mapping[str, str]
+    (AIE-1060, US1.1; AIE-1644, AC4.6).
     """
     assert "tool_descriptions" in tools_module.__all__
     sig = inspect.signature(tool_descriptions)
-    assert list(sig.parameters) == ["product"]
+    assert list(sig.parameters) == ["product", "tool_names"]
     param = sig.parameters["product"]
     assert param.default is None
     assert param.kind is inspect.Parameter.POSITIONAL_OR_KEYWORD
+    names_param = sig.parameters["tool_names"]
+    assert names_param.default is None
+    assert names_param.kind is inspect.Parameter.KEYWORD_ONLY
     hints = typing.get_type_hints(tool_descriptions)
     assert hints["product"] == str | None
+    assert hints["tool_names"] == Mapping[str, str] | None
     assert hints["return"] == Mapping[str, str]
 
 
@@ -587,7 +592,9 @@ def test_descriptions_delegates_to_tool_descriptions(monkeypatch: pytest.MonkeyP
     sentinel: Mapping[str, str] = types.MappingProxyType({"x": "y"})
     calls: list[str | None] = []
 
-    def stub(product: str | None = None) -> Mapping[str, str]:
+    def stub(
+        product: str | None = None, *, tool_names: Mapping[str, str] | None = None
+    ) -> Mapping[str, str]:
         calls.append(product)
         return sentinel
 
@@ -615,3 +622,40 @@ def test_tool_descriptions_missing_docstring_is_empty(
     assert {k: v for k, v in after.items() if k != "read_file"} == {
         k: v for k, v in before.items() if k != "read_file"
     }
+
+
+# --- unreadable files (AIE-1643, US7.9) ----------------------------------------------
+
+
+@pytest.mark.parametrize("product", [None, "Mixpanel"], ids=["no-product", "product"])
+@pytest.mark.parametrize("tool", ["get_memory_index", "list_prefix"])
+def test_description_mentions_unreadable_in_one_sentence(tool: str, product: str | None) -> None:
+    """The get_memory_index and list_prefix descriptions each mention
+    `unreadable` in exactly one sentence (AIE-1643, US7.9).
+    """
+    sentences = _sentences(tool_descriptions(product)[tool])
+
+    assert len([s for s in sentences if "unreadable" in s]) == 1, sentences
+
+
+def test_index_description_says_tell_the_user_rather_than_retry() -> None:
+    """The get_memory_index sentence about `unreadable` tells the agent to tell
+    the user and not to retry (AIE-1643, US7.9).
+    """
+    [sentence] = [
+        s for s in _sentences(tool_descriptions()["get_memory_index"]) if "unreadable" in s
+    ]
+
+    assert "tell the user" in sentence
+    assert "retry" in sentence or "retrying" in sentence
+
+
+@pytest.mark.parametrize("tool", ["get_memory_index", "list_prefix"])
+def test_unreadable_sentence_keeps_description_hygiene(tool: str) -> None:
+    """The `unreadable` sentence adds no `.md` outside get_memory_index and no
+    `is read-only` (AIE-1643, US7.9).
+    """
+    [sentence] = [s for s in _sentences(tool_descriptions()[tool]) if "unreadable" in s]
+
+    assert ".md" not in sentence
+    assert "is read-only" not in sentence

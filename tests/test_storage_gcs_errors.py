@@ -5,13 +5,16 @@ hand-written stub Bucket/Blob objects, cast to `Bucket` for the constructor.
 """
 
 import ast
+import http.client
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any, cast
 
 import pytest
+import urllib3.exceptions
 from google.api_core.exceptions import (
     BadGateway,
+    DataLoss,
     DeadlineExceeded,
     Forbidden,
     GatewayTimeout,
@@ -20,15 +23,24 @@ from google.api_core.exceptions import (
     MethodNotImplemented,
     NotFound,
     PreconditionFailed,
+    ResourceExhausted,
     RetryError,
     ServiceUnavailable,
     TooManyRequests,
+    Unknown,
     from_http_status,  # pyright: ignore[reportUnknownVariableType]
 )
 from google.api_core.retry import Retry, if_exception_type
+from google.auth.exceptions import TransportError  # pyright: ignore[reportMissingTypeStubs]
 from google.cloud.storage import Bucket  # pyright: ignore[reportMissingTypeStubs]
+from google.cloud.storage import (  # pyright: ignore[reportMissingTypeStubs]
+    exceptions as storage_exceptions,
+)
+from google.cloud.storage import retry as storage_retry  # pyright: ignore[reportMissingTypeStubs]
+from google.resumable_media import InvalidResponse  # pyright: ignore[reportMissingTypeStubs]
+from requests.exceptions import ChunkedEncodingError, ReadTimeout
 from requests.exceptions import ConnectionError as RequestsConnectionError
-from requests.exceptions import ReadTimeout
+from requests.exceptions import Timeout as RequestsTimeout
 
 from wenchang.errors import BackendUnavailableError, TransientReason
 from wenchang.storage import PreconditionFailedError, Storage
@@ -37,6 +49,57 @@ from wenchang.version_token import VersionToken
 
 pytestmark = pytest.mark.unit
 
+
+# urllib3 pool errors only store the pool; tests have none.
+_NO_POOL = cast(Any, None)
+
+
+class _StubResponse:
+    """HTTP response stand-in carrying only a status code."""
+
+    def __init__(self, status_code: int) -> None:
+        self.status_code = status_code
+
+
+class _NoStatusResponse:
+    """HTTP response stand-in without a status_code attribute."""
+
+
+def _invalid_response(response: object, *, storage_class: bool = False) -> Exception:
+    """Build a resumable_media InvalidResponse, or google-cloud-storage 3.x's subclass."""
+    cls = storage_exceptions.InvalidResponse if storage_class else InvalidResponse
+    return cls(response, "invalid response")  # pyright: ignore[reportUnknownVariableType]
+
+
+def _invalid_response_status(status: int, *, storage_class: bool = False) -> Exception:
+    return _invalid_response(_StubResponse(status), storage_class=storage_class)
+
+
+def _bare_api_call_error(code: int | None) -> GoogleAPICallError:
+    exc = GoogleAPICallError("bare error")
+    exc.code = code
+    return exc
+
+
+def _bare_api_call_error_raw_code(code: object) -> GoogleAPICallError:
+    """Bare error whose code is deliberately not an int."""
+    exc = GoogleAPICallError("bare error")
+    exc.code = cast(Any, code)
+    return exc
+
+
+def _self_referential_transport_error() -> TransportError:
+    exc = TransportError()
+    exc.args = (exc,)
+    return exc
+
+
+def _read_timeout_error() -> urllib3.exceptions.ReadTimeoutError:
+    return urllib3.exceptions.ReadTimeoutError(
+        _NO_POOL, "http://example.invalid/", "read timed out"
+    )
+
+
 TIMEOUT_EXCEPTIONS: list[Exception] = [
     DeadlineExceeded("timed out"),
     GatewayTimeout("gateway timeout"),
@@ -44,16 +107,44 @@ TIMEOUT_EXCEPTIONS: list[Exception] = [
     RetryError("Timeout of 120.0s exceeded", ServiceUnavailable("x")),
     RetryError("Unknown error", None),
     from_http_status(408, "request timeout"),
+    _bare_api_call_error(504),
+    _read_timeout_error(),
+    urllib3.exceptions.ConnectTimeoutError("connect timed out"),
+    urllib3.exceptions.TimeoutError("urllib3 timeout"),
+    _invalid_response_status(408),
+    _invalid_response_status(504),
+    _invalid_response_status(504, storage_class=True),
+    TransportError(_read_timeout_error()),
+    TransportError(TransportError(_read_timeout_error())),
 ]
 
 
 def _exc_id(exc: Exception) -> str:
-    """Parametrize id that stays unique across the two RetryError entries."""
+    """Parametrize id that stays unique across the entries sharing a class."""
     if isinstance(exc, RetryError):
         cause = cast(object, exc.cause)
         return f"RetryError-{type(cause).__name__}"
+    if isinstance(exc, InvalidResponse):
+        response = cast(object, exc.response)  # pyright: ignore[reportUnknownMemberType]
+        status = getattr(response, "status_code", "nostatus")
+        if not isinstance(status, int):
+            status = f"{type(status).__name__}-{status}"
+        return f"{type(exc).__module__}.{type(exc).__name__}-{status}"
+    if isinstance(exc, TransportError):
+        inner = cast(object, exc.args[0]) if exc.args else None
+        if inner is exc:
+            return "TransportError-self"
+        if isinstance(inner, Exception):
+            return f"TransportError-{_exc_id(inner)}"
+        return f"TransportError-{type(inner).__name__}"
     if isinstance(exc, GoogleAPICallError) and exc.code is not None:
-        return f"{type(exc).__name__}-{exc.code}"
+        code = cast(object, exc.code)
+        if not isinstance(code, int):
+            return f"{type(exc).__name__}-{type(code).__name__}-{code}"
+        return f"{type(exc).__name__}-{code}"
+    module = type(exc).__module__.split(".")[0]
+    if module in ("requests", "urllib3", "http"):
+        return f"{module}-{type(exc).__name__}"
     return type(exc).__name__
 
 
@@ -63,6 +154,58 @@ UNAVAILABLE_EXCEPTIONS: list[Exception] = [
     BadGateway("bad gateway"),
     TooManyRequests("too many requests"),
     RequestsConnectionError("connection error"),
+    ResourceExhausted("resource exhausted"),
+    _bare_api_call_error(503),
+    ConnectionError("builtin connection error"),
+    ConnectionResetError("connection reset"),
+    BrokenPipeError("broken pipe"),
+    ChunkedEncodingError("chunked encoding"),
+    http.client.BadStatusLine("x"),
+    http.client.RemoteDisconnected("x"),
+    http.client.IncompleteRead(b""),
+    http.client.ResponseNotReady(),
+    urllib3.exceptions.ProtocolError("protocol error"),
+    urllib3.exceptions.SSLError("ssl error"),
+    urllib3.exceptions.PoolError(_NO_POOL, "pool error"),
+    urllib3.exceptions.MaxRetryError(_NO_POOL, "http://example.invalid/"),
+    _invalid_response_status(429),
+    _invalid_response_status(500),
+    _invalid_response_status(502),
+    _invalid_response_status(503),
+    _invalid_response_status(503, storage_class=True),
+    TransportError(RequestsConnectionError("inner connection error")),
+    TransportError(TransportError(RequestsConnectionError("nested connection error"))),
+]
+
+# Raised exceptions that must propagate unchanged from every client call path.
+UNMAPPED_EXCEPTIONS: list[Exception] = [
+    _invalid_response_status(400),
+    _invalid_response_status(404),
+    _invalid_response_status(412),
+    _invalid_response_status(501),
+    _invalid_response_status(404, storage_class=True),
+    _invalid_response(_NoStatusResponse()),
+    _invalid_response(None),
+    TransportError(),
+    TransportError("metadata server unreachable"),
+    TransportError(ValueError("inner value error")),
+    TransportError(Forbidden("inner forbidden")),
+    TransportError(TransportError(ValueError("nested value error"))),
+    _self_referential_transport_error(),
+    _bare_api_call_error(404),
+    _bare_api_call_error(501),
+    _bare_api_call_error(None),
+    # Non-int codes/statuses are unmapped; they must not raise TypeError
+    # from the mapping itself (AIE-1328, AC4, AC7).
+    _bare_api_call_error_raw_code([503]),
+    _bare_api_call_error_raw_code("503"),
+    _invalid_response(_StubResponse(cast(Any, [503]))),
+    _invalid_response(_StubResponse(cast(Any, "503"))),
+    Unknown("unknown"),
+    DataLoss("data loss"),
+    TimeoutError("builtin timeout"),
+    Forbidden("forbidden"),
+    ValueError("bad value"),
 ]
 
 
@@ -149,7 +292,7 @@ def test_get_blob_timeout_exceptions_map_to_backend_unavailable_timeout(
     assert excinfo.value.__cause__ is exc
 
 
-@pytest.mark.parametrize("exc", UNAVAILABLE_EXCEPTIONS, ids=lambda e: type(e).__name__)
+@pytest.mark.parametrize("exc", UNAVAILABLE_EXCEPTIONS, ids=_exc_id)
 def test_get_blob_unavailable_exceptions_map_to_backend_unavailable_unavailable(
     exc: Exception,
 ) -> None:
@@ -161,6 +304,7 @@ def test_get_blob_unavailable_exceptions_map_to_backend_unavailable_unavailable(
     with pytest.raises(BackendUnavailableError) as excinfo:
         storage.get("k")
     assert excinfo.value.reason is TransientReason.UNAVAILABLE
+    assert excinfo.value.__cause__ is exc
 
 
 @pytest.mark.parametrize("exc", TIMEOUT_EXCEPTIONS, ids=_exc_id)
@@ -179,7 +323,7 @@ def test_download_as_bytes_timeout_exceptions_map_to_backend_unavailable_timeout
     assert excinfo.value.__cause__ is exc
 
 
-@pytest.mark.parametrize("exc", UNAVAILABLE_EXCEPTIONS, ids=lambda e: type(e).__name__)
+@pytest.mark.parametrize("exc", UNAVAILABLE_EXCEPTIONS, ids=_exc_id)
 def test_download_as_bytes_unavailable_exceptions_map_to_backend_unavailable_unavailable(
     exc: Exception,
 ) -> None:
@@ -192,6 +336,7 @@ def test_download_as_bytes_unavailable_exceptions_map_to_backend_unavailable_una
     with pytest.raises(BackendUnavailableError) as excinfo:
         storage.get("k")
     assert excinfo.value.reason is TransientReason.UNAVAILABLE
+    assert excinfo.value.__cause__ is exc
 
 
 class _RaisingOnUploadBlob(_StubBlob):
@@ -221,7 +366,7 @@ def test_upload_from_string_timeout_exceptions_map_to_backend_unavailable_timeou
     assert excinfo.value.__cause__ is exc
 
 
-@pytest.mark.parametrize("exc", UNAVAILABLE_EXCEPTIONS, ids=lambda e: type(e).__name__)
+@pytest.mark.parametrize("exc", UNAVAILABLE_EXCEPTIONS, ids=_exc_id)
 def test_upload_from_string_unavailable_exceptions_map_to_backend_unavailable_unavailable(
     exc: Exception,
 ) -> None:
@@ -234,6 +379,7 @@ def test_upload_from_string_unavailable_exceptions_map_to_backend_unavailable_un
     with pytest.raises(BackendUnavailableError) as excinfo:
         storage.put("k", b"data", {})
     assert excinfo.value.reason is TransientReason.UNAVAILABLE
+    assert excinfo.value.__cause__ is exc
 
 
 def test_unmapped_exception_from_get_blob_propagates_unchanged() -> None:
@@ -453,7 +599,7 @@ def test_put_if_version_upload_timeout_exceptions_map_to_backend_unavailable_tim
     assert excinfo.value.__cause__ is exc
 
 
-@pytest.mark.parametrize("exc", UNAVAILABLE_EXCEPTIONS, ids=lambda e: type(e).__name__)
+@pytest.mark.parametrize("exc", UNAVAILABLE_EXCEPTIONS, ids=_exc_id)
 def test_put_if_version_upload_unavailable_exceptions_map_to_backend_unavailable_unavailable(
     exc: Exception,
 ) -> None:
@@ -469,6 +615,7 @@ def test_put_if_version_upload_unavailable_exceptions_map_to_backend_unavailable
         storage.put_if_version("k", b"payload", {}, None)
 
     assert excinfo.value.reason is TransientReason.UNAVAILABLE
+    assert excinfo.value.__cause__ is exc
 
 
 def test_put_if_version_unmapped_exception_from_upload_propagates_unchanged() -> None:
@@ -599,7 +746,7 @@ def test_delete_if_version_timeout_exceptions_map_to_backend_unavailable_timeout
     assert excinfo.value.__cause__ is exc
 
 
-@pytest.mark.parametrize("exc", UNAVAILABLE_EXCEPTIONS, ids=lambda e: type(e).__name__)
+@pytest.mark.parametrize("exc", UNAVAILABLE_EXCEPTIONS, ids=_exc_id)
 def test_delete_if_version_unavailable_exceptions_map_to_backend_unavailable_unavailable(
     exc: Exception,
 ) -> None:
@@ -615,6 +762,7 @@ def test_delete_if_version_unavailable_exceptions_map_to_backend_unavailable_una
         storage.delete_if_version("k", VersionToken("1"))
 
     assert excinfo.value.reason is TransientReason.UNAVAILABLE
+    assert excinfo.value.__cause__ is exc
 
 
 def test_delete_if_version_unmapped_exception_propagates_unchanged() -> None:
@@ -707,7 +855,7 @@ def test_list_blobs_timeout_exceptions_map_to_backend_unavailable_timeout(
     assert excinfo.value.__cause__ is exc
 
 
-@pytest.mark.parametrize("exc", UNAVAILABLE_EXCEPTIONS, ids=lambda e: type(e).__name__)
+@pytest.mark.parametrize("exc", UNAVAILABLE_EXCEPTIONS, ids=_exc_id)
 def test_list_blobs_unavailable_exceptions_map_to_backend_unavailable_unavailable(
     exc: Exception,
 ) -> None:
@@ -719,6 +867,7 @@ def test_list_blobs_unavailable_exceptions_map_to_backend_unavailable_unavailabl
     with pytest.raises(BackendUnavailableError) as excinfo:
         storage.list_page("prefix/", None, 10)
     assert excinfo.value.reason is TransientReason.UNAVAILABLE
+    assert excinfo.value.__cause__ is exc
 
 
 def test_list_blobs_unmapped_exception_propagates_unchanged() -> None:
@@ -747,7 +896,7 @@ def test_list_blobs_mid_iteration_timeout_exceptions_map_to_backend_unavailable_
     assert excinfo.value.__cause__ is exc
 
 
-@pytest.mark.parametrize("exc", UNAVAILABLE_EXCEPTIONS, ids=lambda e: type(e).__name__)
+@pytest.mark.parametrize("exc", UNAVAILABLE_EXCEPTIONS, ids=_exc_id)
 def test_list_blobs_mid_iteration_unavailable_exceptions_map_to_backend_unavailable_unavailable(
     exc: Exception,
 ) -> None:
@@ -761,6 +910,7 @@ def test_list_blobs_mid_iteration_unavailable_exceptions_map_to_backend_unavaila
     with pytest.raises(BackendUnavailableError) as excinfo:
         storage.list_page("prefix/", None, 10)
     assert excinfo.value.reason is TransientReason.UNAVAILABLE
+    assert excinfo.value.__cause__ is exc
 
 
 def test_list_blobs_mid_iteration_unmapped_exception_propagates_unchanged() -> None:
@@ -915,12 +1065,6 @@ def test_put_if_version_retry_exhaustion_maps_to_backend_unavailable_timeout() -
     assert isinstance(excinfo.value.__cause__, RetryError)
 
 
-def _bare_api_call_error(code: int | None) -> GoogleAPICallError:
-    exc = GoogleAPICallError("bare error")
-    exc.code = code
-    return exc
-
-
 def test_method_not_implemented_from_get_blob_propagates_unchanged() -> None:
     """MethodNotImplemented (501) raised from get_blob() propagates unchanged
     (AIE-1317, AC4).
@@ -967,3 +1111,168 @@ def test_bare_api_call_error_from_upload_propagates_unchanged(code: int | None) 
     with pytest.raises(GoogleAPICallError) as excinfo:
         storage.put("k", b"data", {})
     assert excinfo.value is exc
+
+
+@pytest.mark.parametrize("exc", UNMAPPED_EXCEPTIONS, ids=_exc_id)
+def test_get_blob_unmapped_exceptions_propagate_unchanged(exc: Exception) -> None:
+    """Exceptions the retry predicate does not retry (InvalidResponse with a
+    non-transient or missing status, unmappable TransportError, other codes,
+    builtin TimeoutError) propagate unchanged from get_blob() without
+    recursion errors (AIE-1328, AC4, AC6, AC7).
+    """
+    storage = _make_storage(_StubBucket(get_blob_raises=exc))
+    with pytest.raises(Exception) as excinfo:
+        storage.get("k")
+    assert excinfo.value is exc
+
+
+@pytest.mark.parametrize("exc", UNMAPPED_EXCEPTIONS, ids=_exc_id)
+def test_upload_from_string_unmapped_exceptions_propagate_unchanged(exc: Exception) -> None:
+    """Exceptions the retry predicate does not retry propagate unchanged from
+    upload_from_string() during put() without recursion errors (AIE-1328, AC4,
+    AC6, AC7).
+    """
+    blob = _RaisingOnUploadBlob(generation=1, upload_raises=exc)
+    storage = _make_storage(_StubBucket(blob_for_put=blob))
+    with pytest.raises(Exception) as excinfo:
+        storage.put("k", b"data", {})
+    assert excinfo.value is exc
+
+
+def test_transport_error_message_includes_wrapped_exception_message() -> None:
+    """A TransportError wrapping a mapped exception maps to
+    BackendUnavailableError whose message contains the wrapped exception's
+    message and which is chained from the outer TransportError (AIE-1328, AC5).
+    """
+    exc = TransportError(RequestsConnectionError("inner-detail-marker"))
+    storage = _make_storage(_StubBucket(get_blob_raises=exc))
+    with pytest.raises(BackendUnavailableError) as excinfo:
+        storage.get("k")
+    assert "inner-detail-marker" in str(excinfo.value)
+    assert excinfo.value.reason is TransientReason.UNAVAILABLE
+    assert excinfo.value.__cause__ is exc
+
+
+def _retryable_type_instance_factories() -> dict[type, Any]:
+    return {
+        TooManyRequests: lambda: TooManyRequests("x"),
+        InternalServerError: lambda: InternalServerError("x"),
+        BadGateway: lambda: BadGateway("x"),
+        ServiceUnavailable: lambda: ServiceUnavailable("x"),
+        GatewayTimeout: lambda: GatewayTimeout("x"),
+        ConnectionError: lambda: ConnectionError("x"),
+        RequestsConnectionError: lambda: RequestsConnectionError("x"),
+        ChunkedEncodingError: lambda: ChunkedEncodingError("x"),
+        RequestsTimeout: lambda: RequestsTimeout("x"),
+        http.client.BadStatusLine: lambda: http.client.BadStatusLine("x"),
+        http.client.IncompleteRead: lambda: http.client.IncompleteRead(b""),
+        http.client.ResponseNotReady: lambda: http.client.ResponseNotReady(),
+        urllib3.exceptions.PoolError: lambda: urllib3.exceptions.PoolError(_NO_POOL, "x"),
+        urllib3.exceptions.ProtocolError: lambda: urllib3.exceptions.ProtocolError("x"),
+        urllib3.exceptions.SSLError: lambda: urllib3.exceptions.SSLError("x"),
+        urllib3.exceptions.TimeoutError: lambda: urllib3.exceptions.TimeoutError("x"),
+    }
+
+
+_RETRYABLE_TYPES = cast(
+    "tuple[type, ...]",
+    storage_retry._RETRYABLE_TYPES,  # pyright: ignore[reportUnknownMemberType, reportPrivateUsage]
+)
+_RETRYABLE_STATUS_CODES = cast(
+    "tuple[int, ...]",
+    storage_retry._RETRYABLE_STATUS_CODES,  # pyright: ignore[reportUnknownMemberType, reportPrivateUsage]
+)
+
+
+@pytest.mark.parametrize("retryable_type", _RETRYABLE_TYPES, ids=lambda t: t.__name__)
+def test_every_storage_retryable_type_maps_to_backend_unavailable(
+    retryable_type: type,
+) -> None:
+    """An instance of every class in google-cloud-storage's _RETRYABLE_TYPES
+    maps to BackendUnavailableError; a class missing from the instance table
+    fails, naming it (AIE-1328, AC8).
+    """
+    factories = _retryable_type_instance_factories()
+    assert retryable_type in factories, (
+        f"{retryable_type.__module__}.{retryable_type.__name__} is retried by "
+        "google-cloud-storage but has no instance factory in this test; add it "
+        "here and to _map_backend_error"
+    )
+    exc = factories[retryable_type]()
+    storage = _make_storage(_StubBucket(get_blob_raises=exc))
+    with pytest.raises(BackendUnavailableError) as excinfo:
+        storage.get("k")
+    assert excinfo.value.__cause__ is exc
+
+
+@pytest.mark.parametrize("code", _RETRYABLE_STATUS_CODES, ids=lambda c: str(int(c)))
+def test_every_storage_retryable_status_code_maps_to_backend_unavailable(code: int) -> None:
+    """A bare GoogleAPICallError and an InvalidResponse carrying each code in
+    google-cloud-storage's _RETRYABLE_STATUS_CODES map to
+    BackendUnavailableError; a newly added code fails the set check
+    (AIE-1328, AC8).
+    """
+    assert code in {408, 429, 500, 502, 503, 504}
+    for exc in (
+        _bare_api_call_error(code),
+        _invalid_response_status(code),
+        _invalid_response_status(code, storage_class=True),
+    ):
+        storage = _make_storage(_StubBucket(get_blob_raises=exc))
+        with pytest.raises(BackendUnavailableError) as excinfo:
+            storage.get("k")
+        assert excinfo.value.__cause__ is exc
+
+
+def _predicate_agreement_samples() -> list[Exception]:
+    return [
+        ConnectionError("x"),
+        ConnectionResetError("x"),
+        BrokenPipeError("x"),
+        ChunkedEncodingError("x"),
+        http.client.BadStatusLine("x"),
+        http.client.RemoteDisconnected("x"),
+        http.client.IncompleteRead(b""),
+        http.client.ResponseNotReady(),
+        urllib3.exceptions.ProtocolError("x"),
+        urllib3.exceptions.SSLError("x"),
+        urllib3.exceptions.PoolError(_NO_POOL, "x"),
+        urllib3.exceptions.MaxRetryError(_NO_POOL, "http://example.invalid/"),
+        _read_timeout_error(),
+        urllib3.exceptions.ConnectTimeoutError("x"),
+        urllib3.exceptions.TimeoutError("x"),
+        _invalid_response_status(408, storage_class=True),
+        _invalid_response_status(503, storage_class=True),
+        _invalid_response_status(404, storage_class=True),
+        _invalid_response_status(501, storage_class=True),
+        _bare_api_call_error(503),
+        _bare_api_call_error(404),
+        _bare_api_call_error(None),
+        TransportError(RequestsConnectionError()),
+        TransportError(TransportError(_read_timeout_error())),
+        TransportError("str"),
+        TransportError(ValueError()),
+        TimeoutError("x"),
+        ValueError("x"),
+        Forbidden("x"),
+        DataLoss("x"),
+    ]
+
+
+@pytest.mark.parametrize("exc", _predicate_agreement_samples(), ids=_exc_id)
+def test_storage_maps_exactly_what_google_cloud_storage_retries(exc: Exception) -> None:
+    """For each sample exception raised through get_blob(), GcsStorage raises
+    BackendUnavailableError iff google-cloud-storage's _should_retry(exc) is
+    true (AIE-1328, AC9).
+    """
+    storage = _make_storage(_StubBucket(get_blob_raises=exc))
+    with pytest.raises(Exception) as excinfo:
+        storage.get("k")
+    mapped = isinstance(excinfo.value, BackendUnavailableError)
+    expected = cast(
+        bool,
+        storage_retry._should_retry(exc),  # pyright: ignore[reportUnknownMemberType, reportPrivateUsage]
+    )
+    assert mapped == expected
+    if not mapped:
+        assert excinfo.value is exc

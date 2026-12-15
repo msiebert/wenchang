@@ -1,6 +1,7 @@
 """JSON Schemas for the memory tools' arguments, results, and errors.
 
-tool_schemas(product) gives each tool's ToolSchema: its name, description,
+tool_schemas(product, tool_names=...) gives each tool's ToolSchema: its name
+(the adopter's name for the tool, by default the default), description,
 and JSON Schemas (draft 2020-12) for its arguments, its render_result
 payload, and the shared render_error payload. Input schemas are derived from
 the MemoryTools method signatures; output schemas are chosen by each method's
@@ -25,7 +26,8 @@ from typing import Final, cast
 
 from wenchang.core import FileEntry, ListPage, MemoryFile, MemoryIndex
 from wenchang.errors import ErrorCategory, NotFoundReason, RestrictionReason, TransientReason
-from wenchang.tools import TOOL_NAMES, MemoryTools, tool_descriptions
+from wenchang.tool_names import TOOL_NAMES, resolve_tool_names
+from wenchang.tools import MemoryTools, tool_descriptions
 
 __all__ = ["ToolSchema", "error_schema", "tool_schemas"]
 
@@ -74,13 +76,21 @@ _FILE: Final[dict[str, object]] = {
     "additionalProperties": False,
 }
 
+_UNREADABLE_ROW: Final[dict[str, object]] = {
+    "type": "object",
+    "properties": {"scope": _STRING, "area": _STRING, "name": _STRING},
+    "required": ["scope", "area", "name"],
+    "additionalProperties": False,
+}
+
 _PAGE: Final[dict[str, object]] = {
     "type": "object",
     "properties": {
         "entries": {"type": "array", "items": _ENTRY},
         "next_cursor": _NULLABLE_STRING,
+        "unreadable": {"type": "array", "items": _UNREADABLE_ROW},
     },
-    "required": ["entries", "next_cursor"],
+    "required": ["entries", "next_cursor", "unreadable"],
     "additionalProperties": False,
 }
 
@@ -100,8 +110,9 @@ _INDEX: Final[dict[str, object]] = {
     "properties": {
         "entries": {"type": "array", "items": _ENTRY},
         "capped": {"type": "array", "items": _CAPPED_ROW},
+        "unreadable": {"type": "array", "items": _UNREADABLE_ROW},
     },
-    "required": ["entries", "capped"],
+    "required": ["entries", "capped", "unreadable"],
     "additionalProperties": False,
 }
 
@@ -175,17 +186,22 @@ class ToolSchema:
     error: dict[str, object]
 
 
-def tool_schemas(product: str | None = None) -> Mapping[str, ToolSchema]:
-    """Each tool's ToolSchema by name, in TOOL_NAMES order.
+def tool_schemas(
+    product: str | None = None, *, tool_names: Mapping[str, str] | None = None
+) -> Mapping[str, ToolSchema]:
+    """Each tool's ToolSchema by default name, in TOOL_NAMES order.
 
-    description is tool_descriptions(product)[name]. Every call builds fresh dicts.
+    name is the tool's mapped name and description is
+    tool_descriptions(product, tool_names=tool_names)[default name]. Every call
+    builds fresh dicts.
     """
-    descriptions = tool_descriptions(product)
+    names = resolve_tool_names(tool_names)
+    descriptions = tool_descriptions(product, tool_names=names)
     out: dict[str, ToolSchema] = {}
     for name in TOOL_NAMES:
         method = cast(Callable[..., object], getattr(MemoryTools, name))
         out[name] = ToolSchema(
-            name=name,
+            name=names[name],
             description=descriptions[name],
             input=_input_schema(name, method),
             output=_output_schema(name, method),

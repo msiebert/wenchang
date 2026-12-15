@@ -1066,6 +1066,103 @@ def test_canonical_index_bad_field_fails(value: MemoryIndex, field: str) -> None
     _fails(lambda: canonical_index(NAME, LABEL, value), f"bad field {field}")
 
 
+UNREADABLE_A = "org/o-9/notes/a-corrupt.md"
+UNREADABLE_B = "org/o-9/notes/b-corrupt.md"
+
+BAD_UNREADABLE: list[tuple[str, object, str]] = [
+    ("list", [UNREADABLE_A], "bad field unreadable: expected tuple, got list"),
+    ("str", UNREADABLE_A, "bad field unreadable: expected tuple, got str"),
+    ("int-member", (1,), "bad field unreadable[0]: expected str, got int"),
+    ("str-sub-member", (_StrSub(UNREADABLE_A),), "bad field unreadable[0]: expected str, got"),
+    ("invalid-path", (UNREADABLE_A, "not-a-path"), "bad field unreadable[1]: "),
+    ("duplicate", (UNREADABLE_A, UNREADABLE_A), "bad field unreadable[1]: "),
+    ("out-of-order", (UNREADABLE_B, UNREADABLE_A), "bad field unreadable[1]: "),
+]
+
+
+@pytest.mark.parametrize(
+    ("value", "phrase"),
+    [(v, p) for _, v, p in BAD_UNREADABLE],
+    ids=[i for i, _, _ in BAD_UNREADABLE],
+)
+def test_canonical_page_bad_unreadable_fails(value: object, phrase: str) -> None:
+    """A malformed page unreadable field fails "bad field unreadable..." (AIE-1643, US8.2-US8.6)."""
+    page = _build(ListPage, {"entries": (), "next_cursor": None, "unreadable": value})
+
+    _fails(lambda: canonical_page(NAME, LABEL, page), phrase)
+
+
+@pytest.mark.parametrize(
+    ("value", "phrase"),
+    [(v, p) for _, v, p in BAD_UNREADABLE],
+    ids=[i for i, _, _ in BAD_UNREADABLE],
+)
+def test_canonical_index_bad_unreadable_fails(value: object, phrase: str) -> None:
+    """A malformed index unreadable field fails "bad field unreadable" (AIE-1643, US8.2-US8.6)."""
+    index = _build(MemoryIndex, {"entries": (), "capped": (), "unreadable": value})
+
+    _fails(lambda: canonical_index(NAME, LABEL, index), phrase)
+
+
+def test_canonical_index_unreadable_overlapping_entry_fails() -> None:
+    """An unreadable path that is also an entry path fails "bad field unreadable[i]".
+
+    AIE-1643, US8.7.
+    """
+    index = _build(
+        MemoryIndex, {"entries": (P_ENTRY,), "capped": (), "unreadable": (UNREADABLE_A, P)}
+    )
+
+    message = _fails(lambda: canonical_index(NAME, LABEL, index), "bad field unreadable[1]: ")
+
+    assert P in message
+
+
+def test_canonical_page_valid_unreadable_keeps_return_shape() -> None:
+    """A well-formed page unreadable passes and the return shape is unchanged (AIE-1643, US8.8)."""
+    page = ListPage((P_ENTRY,), None, unreadable=(UNREADABLE_A, UNREADABLE_B))
+
+    result = canonical_page(NAME, LABEL, page)
+
+    assert result == (((P, "d", ("x", "y"), ("a", "b"), WHEN),), True)
+
+
+def test_canonical_index_valid_unreadable_keeps_return_shape() -> None:
+    """A well-formed index unreadable passes and the return shape is unchanged (AIE-1643, US8.8)."""
+    index = MemoryIndex(
+        entries=(P_ENTRY,),
+        capped=(CappedPrefix("org/", 2),),
+        unreadable=(UNREADABLE_A, UNREADABLE_B),
+    )
+
+    result = canonical_index(NAME, LABEL, index)
+
+    assert result == (((P, "d", ("x", "y"), ("a", "b"), WHEN),), (("org/", 2),))
+
+
+def test_without_sentinel_index_preserves_unreadable_minus_sentinel_area() -> None:
+    """Sentinel-area unreadable paths are dropped, the others kept in order (AIE-1643, US8.9)."""
+    index = MemoryIndex(
+        entries=(SENTINEL_ENTRY, P_ENTRY),
+        capped=(CappedPrefix(SENTINEL_PREFIX, 1), CappedPrefix("org/o-9/notes/", 2)),
+        unreadable=(f"{SENTINEL_PREFIX}zz-corrupt.md", UNREADABLE_A, UNREADABLE_B),
+    )
+
+    result = without_sentinel(NAME, LABEL, index)
+
+    assert type(result) is MemoryIndex
+    assert result.entries == (P_ENTRY,)
+    assert [(c.prefix, c.omitted) for c in result.capped] == [("org/o-9/notes/", 2)]
+    assert result.unreadable == (UNREADABLE_A, UNREADABLE_B)
+
+
+def test_without_sentinel_index_checks_unreadable() -> None:
+    """without_sentinel on an index fails on a malformed unreadable field (AIE-1643, US8.2)."""
+    index = _build(MemoryIndex, {"entries": (), "capped": (), "unreadable": [UNREADABLE_A]})
+
+    _fails(lambda: without_sentinel(NAME, LABEL, index), "bad field unreadable")
+
+
 # --- _call (US2.8) ----------------------------------------------------------
 
 

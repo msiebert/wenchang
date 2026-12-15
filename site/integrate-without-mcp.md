@@ -14,7 +14,7 @@ With uv: `uv add "wenchang @ git+https://github.com/msiebert/wenchang@v0.3.0"`.
 
 ## The tools are methods
 
-`wenchang.tools.bind_tools(client, resolver, credentials, policy, *, source, product=None, on_call=None)` resolves the caller's identity and returns a `MemoryTools` for that identity. On it:
+`wenchang.tools.bind_tools(client, resolver, credentials, policy, *, source, product=None, tool_names=None, on_call=None)` resolves the caller's identity and returns a `MemoryTools` for that identity. On it:
 
 - `tools.tools()` maps each of the seven tool names to its bound method, in `wenchang.tools.TOOL_NAMES` order.
 - `tools.descriptions()` maps each name to the description to show the model, with `product` named in each first line. Register this text, not the methods' docstrings.
@@ -35,12 +35,14 @@ The multi-tenant resolver on [Identity](identity.md#example) works here unchange
 
 ## Tool schemas
 
-`wenchang.schemas.tool_schemas(product=None)` returns a read-only mapping from tool name to `ToolSchema`, one per tool, in `TOOL_NAMES` order. Give these to your framework instead of writing argument models by hand. `error_schema()` returns the schema shared by every `render_error` payload.
+To expose different tool names, pass the same `tool_names` mapping (keyed by default name) to `bind_tools`, `tool_descriptions`, `tool_schemas`, `build_memory_prompt`, and `render_error`. Then the prompt, descriptions, and error messages name the tools you register, and `ToolSchema.name` and `ToolCallRecord.tool` carry the mapped names. See [Names on the tools](prompts.md#naming).
+
+`wenchang.schemas.tool_schemas(product=None, *, tool_names=None)` returns a read-only mapping from default tool name to `ToolSchema`, one per tool, in `TOOL_NAMES` order. Give these to your framework instead of writing argument models by hand. `error_schema()` returns the schema shared by every `render_error` payload.
 
 | Field | Type | Contents |
 | --- | --- | --- |
-| `name` | string | The bare tool name, such as `read_file`. |
-| `description` | string | The tool's description, the same as `wenchang.tools.tool_descriptions(product)[name]`. |
+| `name` | string | The tool name: the default, such as `read_file`, or the one in `tool_names`. The mapping's keys stay the default names. |
+| `description` | string | The tool's description, the same as `wenchang.tools.tool_descriptions(product, tool_names=tool_names)[name]`. |
 | `input` | dict | JSON Schema of the tool's arguments, with defaults for optional ones. |
 | `output` | dict | JSON Schema of the `render_result` payload on success. |
 | `error` | dict | JSON Schema of the `render_error` payload on failure; the same as `error_schema()`. |
@@ -104,7 +106,7 @@ The schemas assume on-contract output and standard tool-use modes:
 
 ## Results and errors
 
-Tool methods return result objects and raise exceptions. `wenchang.tools.render_result(value)` turns a return value into the JSON-safe dict to show the model, and `render_error(exc)` turns any exception into the error payload, with the category and repair details described under [errors](reference.md#errors). These are the same payloads the MCP adapter sends. An unexpected exception renders as an `internal` error with a generic message, so internals never reach the model.
+Tool methods return result objects and raise exceptions. `wenchang.tools.render_result(value)` turns a return value into the JSON-safe dict to show the model, and `render_error(exc, tool_names=None)` turns any exception into the error payload, with the category and repair details described under [errors](reference.md#errors). These are the same payloads the MCP adapter sends. An unexpected exception renders as an `internal` error with a generic message, so internals never reach the model.
 
 ## A complete example
 
@@ -239,7 +241,7 @@ Calls are synchronous. Under `GcsStorage` each one blocks on one or more GCS rou
 
 The index cache's generation tokens already handle readers and writers racing on one entity, across threads and processes; your `get` and `set` need only be safe to call concurrently and linearizable per key ([Guarantees and limits](storage.md#cache-limits)).
 
-**One shared `storage.Client` is safe.** Build one per process and share it, its `Bucket`, and one `GcsStorage` across threads; it needs no extra clients and no locking. The basis is a reading of google-cloud-storage 3.14.1, google-auth, and requests, plus wenchang's integration tests, which stress one shared client against an emulator and re-verify this on upgrades. It is verified against google-cloud-storage 3.14.1, the version wenchang's lockfile resolves; older versions in the declared range (`>=2.18`) are not verified. In the source, the batch stack is thread-local, the bucket metadata cache is lock-guarded, and each request keeps its state in its own arguments and copied headers. The library's own `transfer_manager` shares one client across threads, which is an internal precedent rather than an API contract. `GcsStorage(bucket)` builds the client's HTTP session when it is constructed, so no request runs before the session is fully set up. The caveats:
+**One shared `storage.Client` is safe.** Build one per process and share it, its `Bucket`, and one `GcsStorage` across threads; it needs no extra clients and no locking. The basis is a reading of google-cloud-storage 3.14.1, google-auth, and requests, plus wenchang's integration tests, which stress one shared client against an emulator and re-verify this on upgrades. wenchang requires google-cloud-storage 3.14.1 or newer, the version this was verified against. In the source, the batch stack is thread-local, the bucket metadata cache is lock-guarded, and each request keeps its state in its own arguments and copied headers. The library's own `transfer_manager` shares one client across threads, which is an internal precedent rather than an API contract. `GcsStorage(bucket)` builds the client's HTTP session when it is constructed, so no request runs before the session is fully set up. The caveats:
 
 - requests does not formally document `Session` as thread-safe.
 - Concurrent credential refreshes are unlocked, so threads can send duplicate token requests. They are redundant; every request still carries a valid token, which the tests check.
@@ -255,7 +257,7 @@ An async host must not call wenchang on its event loop. Run each tool call in a 
 
 `bind_tools(..., on_call=...)` delivers one `ToolCallRecord` per tool call. On this path:
 
-- `tool` is the bare method name, such as `read_file`.
+- `tool` is the method name, such as `read_file`, or the mapped name when `bind_tools` has `tool_names`.
 - `arguments` holds every parameter by name, with defaults filled.
 - `result` is `render_result` of the return value, or `render_error` of the raised error; `is_error` says which.
 - `request_id` is `None`.
@@ -315,7 +317,7 @@ print(calls)
 
 ## What you provide
 
-- **The prompt.** The model needs the memory prompt alongside the tools. Put `build_memory_prompt(slots)` from `wenchang.prompts` in your system prompt; it has `##` headings and no top-level heading. See [Customizing the prompts](prompts.md).
+- **The prompt.** The model needs the memory prompt alongside the tools. Put `build_memory_prompt(slots)` from `wenchang.prompts` (`build_memory_prompt(slots, tool_names=...)` if you rename tools) in your system prompt; it has `##` headings and no top-level heading. See [Customizing the prompts](prompts.md).
 - **Identity.** A resolver and a scope policy. See [Identity and multi-tenant auth](identity.md).
 - **Storage.** A `MemoryStore` over `GcsStorage`, or `FilesystemStorage` or `InMemoryStorage` for tests and local use. See [Storage and operations](storage.md).
 

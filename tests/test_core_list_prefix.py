@@ -18,7 +18,7 @@ from wenchang.core import (
     MemoryStore,
 )
 from wenchang.errors import BackendUnavailableError, NotFoundError, NotFoundReason, TransientReason
-from wenchang.file_format import FileMetadata, MetadataFormatError, metadata_to_map
+from wenchang.file_format import FileMetadata, metadata_to_map
 from wenchang.storage import ListedObject, Storage, StoredObject
 from wenchang.storage.memory import InMemoryStorage
 from wenchang.version_token import VersionToken
@@ -438,8 +438,9 @@ def test_list_prefix_page_of_only_malformed_keys_can_be_short_with_a_cursor() ->
 
 
 def test_list_prefix_propagates_metadata_format_error_for_corrupt_metadata() -> None:
-    """An object under the prefix with corrupt metadata causes
-    MetadataFormatError to propagate (AIE-1035, US3.3).
+    """An object under the prefix with corrupt metadata is reported in
+    `unreadable` instead of raising (AIE-1035, US3.3; updated by AIE-1643,
+    US1.1).
     """
     storage = InMemoryStorage()
     bad_map = dict(metadata_to_map(_metadata()))
@@ -447,10 +448,10 @@ def test_list_prefix_propagates_metadata_format_error_for_corrupt_metadata() -> 
     storage.put("a/e/x/1.md", b"body", bad_map)
     store = _new_store(storage)
 
-    with pytest.raises(MetadataFormatError) as excinfo:
-        store.list_prefix("a/e/x/")
+    page = store.list_prefix("a/e/x/")
 
-    assert excinfo.value.key == "description"
+    assert page.entries == ()
+    assert page.unreadable == ("a/e/x/1.md",)
 
 
 def test_list_prefix_propagates_backend_unavailable_from_list_page() -> None:
@@ -488,3 +489,181 @@ def test_list_prefix_never_reads_object_content() -> None:
 
     assert len(page.entries) == 1
     assert stub.list_page_calls == [("a/e/x/", None, DEFAULT_LIST_PAGE_SIZE + 1)]
+
+
+# --- AIE-1643: unreadable files are reported, not raised ----------------------
+
+_USER_PREFIX = "user/u1/notes/"
+
+
+def _seed_corrupt(storage: InMemoryStorage, path: str) -> None:
+    bad_map = dict(metadata_to_map(_metadata()))
+    del bad_map["description"]
+    storage.put(path, b"body", bad_map)
+
+
+def _seed_utc_overflow(storage: InMemoryStorage, path: str) -> None:
+    bad_map = dict(metadata_to_map(_metadata()))
+    bad_map["last-updated"] = "0001-01-01T00:00:00+05:00"
+    storage.put(path, b"body", bad_map)
+
+
+def test_list_prefix_skips_and_reports_corrupt_file() -> None:
+    """a, b (corrupt), c: entries hold a and c, unreadable holds b, nothing
+    raises (AIE-1643, US1.1).
+    """
+    storage = InMemoryStorage()
+    _seed(storage, "user/u1/notes/a.md", "a", _metadata())
+    _seed_corrupt(storage, "user/u1/notes/b.md")
+    _seed(storage, "user/u1/notes/c.md", "c", _metadata())
+    store = _new_store(storage)
+
+    page = store.list_prefix(_USER_PREFIX)
+
+    assert [e.path for e in page.entries] == ["user/u1/notes/a.md", "user/u1/notes/c.md"]
+    assert page.unreadable == ("user/u1/notes/b.md",)
+    assert page.next_cursor is None
+
+
+def test_list_prefix_reports_several_corrupt_files_in_ascending_order() -> None:
+    """Several corrupt files are all in unreadable, ascending, none in entries
+    (AIE-1643, US1.2).
+    """
+    storage = InMemoryStorage()
+    _seed_corrupt(storage, "user/u1/notes/d.md")
+    _seed(storage, "user/u1/notes/a.md", "a", _metadata())
+    _seed_corrupt(storage, "user/u1/notes/b.md")
+    _seed_corrupt(storage, "user/u1/other/c.md")
+    store = _new_store(storage)
+
+    page = store.list_prefix("user/u1/")
+
+    assert page.unreadable == (
+        "user/u1/notes/b.md",
+        "user/u1/notes/d.md",
+        "user/u1/other/c.md",
+    )
+    assert [e.path for e in page.entries] == ["user/u1/notes/a.md"]
+
+
+def test_list_prefix_unreadable_counts_toward_page_size() -> None:
+    """With list_page_size=2 and b corrupt, page one holds a plus unreadable b
+    and a cursor; page two holds c and no cursor (AIE-1643, US1.3).
+    """
+    storage = InMemoryStorage()
+    _seed(storage, "user/u1/notes/a.md", "a", _metadata())
+    _seed_corrupt(storage, "user/u1/notes/b.md")
+    _seed(storage, "user/u1/notes/c.md", "c", _metadata())
+    store = _new_store(storage, list_page_size=2)
+
+    first = store.list_prefix(_USER_PREFIX)
+
+    assert [e.path for e in first.entries] == ["user/u1/notes/a.md"]
+    assert first.unreadable == ("user/u1/notes/b.md",)
+    assert first.next_cursor is not None
+
+    second = store.list_prefix(_USER_PREFIX, first.next_cursor)
+
+    assert [e.path for e in second.entries] == ["user/u1/notes/c.md"]
+    assert second.unreadable == ()
+    assert second.next_cursor is None
+
+
+def test_list_prefix_reports_utc_overflow_file_as_unreadable() -> None:
+    """A last-updated that parses but overflows on UTC render is unreadable
+    and not in entries (AIE-1643, US1.4).
+    """
+    storage = InMemoryStorage()
+    _seed(storage, "user/u1/notes/a.md", "a", _metadata())
+    _seed_utc_overflow(storage, "user/u1/notes/b.md")
+    store = _new_store(storage)
+
+    page = store.list_prefix(_USER_PREFIX)
+
+    assert page.unreadable == ("user/u1/notes/b.md",)
+    assert [e.path for e in page.entries] == ["user/u1/notes/a.md"]
+
+
+def test_list_prefix_omits_corrupt_object_with_malformed_key_entirely() -> None:
+    """A corrupt object whose key is not a well-formed memory path appears in
+    neither entries nor unreadable (AIE-1643, US1.5).
+    """
+    storage = InMemoryStorage()
+    bad_map = dict(metadata_to_map(_metadata()))
+    del bad_map["description"]
+    storage.put("user/u1/notes/bad.txt", b"x", bad_map)
+    storage.put("user/u1/notes/deep/1.md", b"x", bad_map)
+    _seed(storage, "user/u1/notes/a.md", "a", _metadata())
+    store = _new_store(storage)
+
+    page = store.list_prefix(_USER_PREFIX)
+
+    assert [e.path for e in page.entries] == ["user/u1/notes/a.md"]
+    assert page.unreadable == ()
+
+
+def test_list_prefix_without_corrupt_files_has_empty_unreadable() -> None:
+    """With only well-formed files, unreadable == () (AIE-1643, US1.6)."""
+    storage = InMemoryStorage()
+    _seed(storage, "user/u1/notes/a.md", "a", _metadata())
+    store = _new_store(storage)
+
+    page = store.list_prefix(_USER_PREFIX)
+
+    assert page.unreadable == ()
+    assert type(page.unreadable) is tuple
+
+
+def test_list_page_positional_and_keyword_unreadable() -> None:
+    """ListPage(entries, cursor) has unreadable == () and a third positional
+    argument equals the keyword form (AIE-1643, US1.7).
+    """
+    path = "user/u1/notes/b.md"
+    assert ListPage((), None).unreadable == ()
+    assert ListPage((), None, (path,)) == ListPage((), None, unreadable=(path,))
+    assert ListPage((), None, (path,)).unreadable == (path,)
+
+
+def test_list_prefix_cursor_is_last_storage_key_even_when_unreadable() -> None:
+    """The cursor is the last storage key on the page, readable or not, so a
+    cursor issued after a corrupt file resumes after it (AIE-1643, US1.8).
+    """
+    storage = InMemoryStorage()
+    _seed(storage, "user/u1/notes/a.md", "a", _metadata())
+    _seed_corrupt(storage, "user/u1/notes/b.md")
+    _seed(storage, "user/u1/notes/c.md", "c", _metadata())
+    _seed_corrupt(storage, "user/u1/notes/d.md")
+    store = _new_store(storage, list_page_size=2)
+
+    first = store.list_prefix(_USER_PREFIX)
+    assert first.next_cursor is not None
+    second = store.list_prefix(_USER_PREFIX, first.next_cursor)
+
+    assert [e.path for e in first.entries] == ["user/u1/notes/a.md"]
+    assert first.unreadable == ("user/u1/notes/b.md",)
+    assert [e.path for e in second.entries] == ["user/u1/notes/c.md"]
+    assert second.unreadable == ("user/u1/notes/d.md",)
+    assert second.next_cursor is None
+
+
+@pytest.mark.parametrize("key", ["aliases", "sources"])
+@pytest.mark.parametrize(
+    "raw",
+    ["[" * 100_000 + "]" * 100_000, "[" + "9" * 5000 + "]"],
+    ids=["deeply-nested", "huge-integer"],
+)
+def test_list_prefix_reports_hostile_json_metadata_as_unreadable(key: str, raw: str) -> None:
+    """A file whose aliases or sources are a deeply nested array or hold an
+    over-limit integer is unreadable and nothing raises (AIE-1643, US1.9).
+    """
+    storage = InMemoryStorage()
+    bad_map = dict(metadata_to_map(_metadata()))
+    bad_map[key] = raw
+    storage.put("user/u1/notes/b.md", b"x", bad_map)
+    _seed(storage, "user/u1/notes/a.md", "a", _metadata())
+    store = _new_store(storage)
+
+    page = store.list_prefix(_USER_PREFIX)
+
+    assert page.unreadable == ("user/u1/notes/b.md",)
+    assert [e.path for e in page.entries] == ["user/u1/notes/a.md"]

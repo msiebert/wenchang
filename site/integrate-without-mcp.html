@@ -85,7 +85,7 @@
 
 <p>With uv: <code>uv add "wenchang @ git+https://github.com/msiebert/wenchang@v0.3.0"</code>.</p>
 <h2 id="methods">The tools are methods<a class="headerlink" href="#methods" title="Link to this section">#</a></h2>
-<p><code>wenchang.tools.bind_tools(client, resolver, credentials, policy, *, source, product=None, on_call=None)</code> resolves the caller's identity and returns a <code>MemoryTools</code> for that identity. On it:</p>
+<p><code>wenchang.tools.bind_tools(client, resolver, credentials, policy, *, source, product=None, tool_names=None, on_call=None)</code> resolves the caller's identity and returns a <code>MemoryTools</code> for that identity. On it:</p>
 <ul>
 <li><code>tools.tools()</code> maps each of the seven tool names to its bound method, in <code>wenchang.tools.TOOL_NAMES</code> order.</li>
 <li><code>tools.descriptions()</code> maps each name to the description to show the model, with <code>product</code> named in each first line. Register this text, not the methods' docstrings.</li>
@@ -98,7 +98,8 @@
 <p>If the resolver returns a <code>ResolutionFailure</code> or raises, <code>bind_tools</code> raises <code>ResolverFailureError</code> (permanent). Render it like any tool error. The model then has no memory for that request. If <code>resolve</code> is <code>async</code>, <code>bind_tools</code> raises <code>TypeError</code> before it runs the resolver.</p>
 <p>The multi-tenant resolver on <a href="identity.html#example">Identity</a> works here unchanged. Build its <code>Credentials</code> from your request and pass them to <code>bind_tools</code>; <a href="identity.html#direct">The same resolver without MCP</a> shows the call.</p>
 <h2 id="schemas">Tool schemas<a class="headerlink" href="#schemas" title="Link to this section">#</a></h2>
-<p><code>wenchang.schemas.tool_schemas(product=None)</code> returns a read-only mapping from tool name to <code>ToolSchema</code>, one per tool, in <code>TOOL_NAMES</code> order. Give these to your framework instead of writing argument models by hand. <code>error_schema()</code> returns the schema shared by every <code>render_error</code> payload.</p>
+<p>To expose different tool names, pass the same <code>tool_names</code> mapping (keyed by default name) to <code>bind_tools</code>, <code>tool_descriptions</code>, <code>tool_schemas</code>, <code>build_memory_prompt</code>, and <code>render_error</code>. Then the prompt, descriptions, and error messages name the tools you register, and <code>ToolSchema.name</code> and <code>ToolCallRecord.tool</code> carry the mapped names. See <a href="prompts.html#naming">Names on the tools</a>.</p>
+<p><code>wenchang.schemas.tool_schemas(product=None, *, tool_names=None)</code> returns a read-only mapping from default tool name to <code>ToolSchema</code>, one per tool, in <code>TOOL_NAMES</code> order. Give these to your framework instead of writing argument models by hand. <code>error_schema()</code> returns the schema shared by every <code>render_error</code> payload.</p>
 <div class="table-wrap"><table>
 <thead>
 <tr>
@@ -111,12 +112,12 @@
 <tr>
 <td><code>name</code></td>
 <td>string</td>
-<td>The bare tool name, such as <code>read_file</code>.</td>
+<td>The tool name: the default, such as <code>read_file</code>, or the one in <code>tool_names</code>. The mapping's keys stay the default names.</td>
 </tr>
 <tr>
 <td><code>description</code></td>
 <td>string</td>
-<td>The tool's description, the same as <code>wenchang.tools.tool_descriptions(product)[name]</code>.</td>
+<td>The tool's description, the same as <code>wenchang.tools.tool_descriptions(product, tool_names=tool_names)[name]</code>.</td>
 </tr>
 <tr>
 <td><code>input</code></td>
@@ -190,7 +191,7 @@
 <li><strong>Input schemas target standard tool use.</strong> They work as-is with Anthropic tool use and OpenAI function calling. OpenAI's strict mode requires every property in <code>required</code>, so optional arguments must become required and nullable; Gemini function declarations reject <code>anyOf</code>, <code>additionalProperties</code>, and <code>default</code>. A host using either must transform <code>input</code> first.</li>
 </ul>
 <h2 id="results">Results and errors<a class="headerlink" href="#results" title="Link to this section">#</a></h2>
-<p>Tool methods return result objects and raise exceptions. <code>wenchang.tools.render_result(value)</code> turns a return value into the JSON-safe dict to show the model, and <code>render_error(exc)</code> turns any exception into the error payload, with the category and repair details described under <a href="reference.html#errors">errors</a>. These are the same payloads the MCP adapter sends. An unexpected exception renders as an <code>internal</code> error with a generic message, so internals never reach the model.</p>
+<p>Tool methods return result objects and raise exceptions. <code>wenchang.tools.render_result(value)</code> turns a return value into the JSON-safe dict to show the model, and <code>render_error(exc, tool_names=None)</code> turns any exception into the error payload, with the category and repair details described under <a href="reference.html#errors">errors</a>. These are the same payloads the MCP adapter sends. An unexpected exception renders as an <code>internal</code> error with a generic message, so internals never reach the model.</p>
 <h2 id="example">A complete example<a class="headerlink" href="#example" title="Link to this section">#</a></h2>
 <p>This binds per request with an in-memory store, dispatches each call by name with arguments checked against the schema, and renders a result and an error. The asserts show what comes back.</p>
 <div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">wenchang.core</span><span class="w"> </span><span class="kn">import</span> <span class="n">MemoryStore</span>
@@ -348,7 +349,7 @@
 </tbody>
 </table></div>
 <p>The index cache's generation tokens already handle readers and writers racing on one entity, across threads and processes; your <code>get</code> and <code>set</code> need only be safe to call concurrently and linearizable per key (<a href="storage.html#cache-limits">Guarantees and limits</a>).</p>
-<p><strong>One shared <code>storage.Client</code> is safe.</strong> Build one per process and share it, its <code>Bucket</code>, and one <code>GcsStorage</code> across threads; it needs no extra clients and no locking. The basis is a reading of google-cloud-storage 3.14.1, google-auth, and requests, plus wenchang's integration tests, which stress one shared client against an emulator and re-verify this on upgrades. It is verified against google-cloud-storage 3.14.1, the version wenchang's lockfile resolves; older versions in the declared range (<code>&gt;=2.18</code>) are not verified. In the source, the batch stack is thread-local, the bucket metadata cache is lock-guarded, and each request keeps its state in its own arguments and copied headers. The library's own <code>transfer_manager</code> shares one client across threads, which is an internal precedent rather than an API contract. <code>GcsStorage(bucket)</code> builds the client's HTTP session when it is constructed, so no request runs before the session is fully set up. The caveats:</p>
+<p><strong>One shared <code>storage.Client</code> is safe.</strong> Build one per process and share it, its <code>Bucket</code>, and one <code>GcsStorage</code> across threads; it needs no extra clients and no locking. The basis is a reading of google-cloud-storage 3.14.1, google-auth, and requests, plus wenchang's integration tests, which stress one shared client against an emulator and re-verify this on upgrades. wenchang requires google-cloud-storage 3.14.1 or newer, the version this was verified against. In the source, the batch stack is thread-local, the bucket metadata cache is lock-guarded, and each request keeps its state in its own arguments and copied headers. The library's own <code>transfer_manager</code> shares one client across threads, which is an internal precedent rather than an API contract. <code>GcsStorage(bucket)</code> builds the client's HTTP session when it is constructed, so no request runs before the session is fully set up. The caveats:</p>
 <ul>
 <li>requests does not formally document <code>Session</code> as thread-safe.</li>
 <li>Concurrent credential refreshes are unlocked, so threads can send duplicate token requests. They are redundant; every request still carries a valid token, which the tests check.</li>
@@ -361,7 +362,7 @@
 <h2 id="on-call">Observing calls<a class="headerlink" href="#on-call" title="Link to this section">#</a></h2>
 <p><code>bind_tools(..., on_call=...)</code> delivers one <code>ToolCallRecord</code> per tool call. On this path:</p>
 <ul>
-<li><code>tool</code> is the bare method name, such as <code>read_file</code>.</li>
+<li><code>tool</code> is the method name, such as <code>read_file</code>, or the mapped name when <code>bind_tools</code> has <code>tool_names</code>.</li>
 <li><code>arguments</code> holds every parameter by name, with defaults filled.</li>
 <li><code>result</code> is <code>render_result</code> of the return value, or <code>render_error</code> of the raised error; <code>is_error</code> says which.</li>
 <li><code>request_id</code> is <code>None</code>.</li>
@@ -418,7 +419,7 @@
 
 <h2 id="provide">What you provide<a class="headerlink" href="#provide" title="Link to this section">#</a></h2>
 <ul>
-<li><strong>The prompt.</strong> The model needs the memory prompt alongside the tools. Put <code>build_memory_prompt(slots)</code> from <code>wenchang.prompts</code> in your system prompt; it has <code>##</code> headings and no top-level heading. See <a href="prompts.html">Customizing the prompts</a>.</li>
+<li><strong>The prompt.</strong> The model needs the memory prompt alongside the tools. Put <code>build_memory_prompt(slots)</code> from <code>wenchang.prompts</code> (<code>build_memory_prompt(slots, tool_names=...)</code> if you rename tools) in your system prompt; it has <code>##</code> headings and no top-level heading. See <a href="prompts.html">Customizing the prompts</a>.</li>
 <li><strong>Identity.</strong> A resolver and a scope policy. See <a href="identity.html">Identity and multi-tenant auth</a>.</li>
 <li><strong>Storage.</strong> A <code>MemoryStore</code> over <code>GcsStorage</code>, or <code>FilesystemStorage</code> or <code>InMemoryStorage</code> for tests and local use. See <a href="storage.html">Storage and operations</a>.</li>
 </ul>

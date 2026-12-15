@@ -659,3 +659,22 @@ def test_lowered_cap_blocks_creates_but_keeps_files() -> None:
         _create(store, "user/u1/notes/new.md")
 
     assert _counted(storage) == 5
+
+
+def test_unreadable_file_counts_toward_cap_and_is_reported_in_index() -> None:
+    """With cap 3, two readable files plus one unreadable file under one
+    entity make a fourth create raise FileQuotaExceededError, and the index
+    reports that file in `unreadable` (AIE-1643, US6.4).
+    """
+    storage = InMemoryStorage()
+    storage.put("user/u1/notes/corrupt.md", b"- [stated] x\n", {"description": "only"})
+    _seed(storage, "user/u1/notes/a.md")
+    _seed(storage, "user/u1/notes/b.md")
+    store = _store(storage, cap=3)
+
+    with pytest.raises(FileQuotaExceededError):
+        _create(store, "user/u1/notes/new.md")
+
+    index = store.get_memory_index({"user": "u1"})
+    assert index.unreadable == ("user/u1/notes/corrupt.md",)
+    assert {e.path for e in index.entries} == {"user/u1/notes/a.md", "user/u1/notes/b.md"}

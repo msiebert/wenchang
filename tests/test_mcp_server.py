@@ -18,6 +18,8 @@ from typing import Any, TypeVar, cast
 
 import anyio
 import pytest
+from jsonschema import Draft202012Validator
+from jsonschema.protocols import Validator
 from mcp.client import Client
 from mcp.server.mcpserver import Context, MCPServer
 from mcp.types import CallToolResult, TextContent
@@ -36,8 +38,10 @@ from wenchang.mcp import (
 )
 from wenchang.prompts import PromptSlots, build_memory_prompt
 from wenchang.prompts.tool_guidance import PREAMBLE_TOOLS, tool_preambles
+from wenchang.schemas import tool_schemas
 from wenchang.scope import ScopePolicy
 from wenchang.storage.memory import InMemoryStorage
+from wenchang.tool_names import prefixed_tool_names
 from wenchang.tools import (
     TOOL_NAMES,
     MemoryTools,
@@ -230,11 +234,13 @@ def test_prefix_applies_to_every_tool_name() -> None:
 def test_descriptions_equal_tool_descriptions(product: str | None, prefix: str | None) -> None:
     """Each listed description equals mcp_tool_descriptions(slots, product)[name],
     and the tools without a preamble still equal tool_descriptions(product)[name]
-    (AIE-1060, US3.4; AIE-1382, AC1).
+    (AIE-1060, US3.4; AIE-1382, AC1; AIE-1644, AC6.4: with a prefix the text names the
+    prefixed tools).
     """
     listed = _tools(_server(product=product, tool_prefix=prefix))
-    expected = wmcp.mcp_tool_descriptions(REFERENCE_SLOTS, product)
-    plain = tool_descriptions(product)
+    names = None if prefix is None else prefixed_tool_names(prefix)
+    expected = wmcp.mcp_tool_descriptions(REFERENCE_SLOTS, product, tool_names=names)
+    plain = tool_descriptions(product, tool_names=names)
 
     for name in TOOL_NAMES:
         registered = name if prefix is None else f"{prefix}_{name}"
@@ -712,9 +718,9 @@ def test_prompt_is_built_once(monkeypatch: pytest.MonkeyPatch) -> None:
     """
     calls: list[object] = []
 
-    def counting(slots: Any) -> str:
+    def counting(slots: Any, *, tool_names: Mapping[str, str] | None = None) -> str:
         calls.append(slots)
-        return build_memory_prompt(slots)
+        return build_memory_prompt(slots, tool_names=tool_names)
 
     monkeypatch.setattr(wmcp, "build_memory_prompt", counting)
     server = _server()
@@ -1791,7 +1797,9 @@ def test_prefixed_index_call_appends_the_prompt_block() -> None:
 
     result = _with_client(_server(tool_prefix="mixpanel"), body)
 
-    assert _index_blocks(result)[1] == memory_instructions(REFERENCE_SLOTS)
+    assert _index_blocks(result)[1] == memory_instructions(
+        REFERENCE_SLOTS, tool_names=prefixed_tool_names("mixpanel")
+    )
 
 
 def test_failed_index_call_has_one_block() -> None:
@@ -1839,3 +1847,29 @@ def test_other_tools_return_one_block_on_success() -> None:
     for result in _with_client(_server(), body):
         assert result.is_error is False
         assert memory_instructions(REFERENCE_SLOTS) not in _text(result)
+
+
+def test_index_call_reports_corrupt_file_as_unreadable_row() -> None:
+    """AIE-1643, US7.10: over MCP, get_memory_index with a corrupt file in storage
+    returns structured content that includes the `unreadable` row, validates
+    against the declared output schema, and still lists the readable file.
+    """
+    storage = InMemoryStorage()
+    transport = InProcessClient(MemoryStore(storage))
+    server = _server(client=transport)
+    storage.put("user/u-alice/notes/bad.md", b"- [stated] x\n", {"description": "only"})
+
+    async def body(client: Client) -> CallToolResult:
+        await _call(client, "write_file", "alice", **_write_args())
+        return await _call(client, "get_memory_index", "alice")
+
+    result = _with_client(server, body)
+    output_schema = tool_schemas()["get_memory_index"].output
+
+    payload = _payload(result)
+    assert result.is_error is False
+    assert payload["unreadable"] == [{"scope": "user", "area": "notes", "name": "bad"}]
+    assert [e["name"] for e in payload["entries"]] == ["today"]
+    assert "unreadable" in cast(list[str], output_schema["required"])
+    assert list(cast(Validator, Draft202012Validator(output_schema)).iter_errors(payload)) == []
+    _assert_no_path_keys(payload)

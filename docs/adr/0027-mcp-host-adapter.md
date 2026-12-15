@@ -165,6 +165,11 @@ Add `src/wenchang/mcp.py`, installed with the `mcp` extra. It exports
      (background bucket-metadata thread on by default, mTLS reconfiguration
      on a 401, the 10-connection pool) are in
      `site-src/integrate-without-mcp.md#threads`.
+
+     **Amended (2026-12-14) by AIE-1330.** `pyproject.toml` requires
+     `google-cloud-storage>=3.14.1`, so the supported range starts at the
+     verified version and the unverified `>=2.18` range above no longer
+     applies.
 8. **Startup checks.** `build_server` checks everything before it builds the
    prompt or a server. `register_memory_tools` checks everything before it
    registers anything.

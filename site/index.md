@@ -53,7 +53,8 @@ At the start of each session the agent calls `get_memory_index()`. It gets one e
       "aliases": ["chronology", "timeline"]
     }
   ],
-  "capped": []
+  "capped": [],
+  "unreadable": []
 }
 ```
 Real entries also carry `sources`, and `last_updated`. If the index gets too big, it is cut at a size limit and the agent lists the rest with `list_prefix`. There is no search over file contents. Descriptions and aliases are how the agent finds things, so the agent keeps them up to date as it writes.
