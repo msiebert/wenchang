@@ -8,6 +8,8 @@ Memory files are objects in one bucket. One `GcsStorage(bucket)` wraps one `goog
 
 wenchang finds credentials through Application Default Credentials: locally `gcloud auth application-default login`, and on Google Cloud the attached service account. Whatever identity the server runs as needs to read, create, overwrite, delete, and list objects in the bucket. `roles/storage.objectUser` on the bucket grants those. Operator jobs that [purge](#erase) need the same permissions.
 
+`roles/storage.objectUser` does not grant `storage.buckets.get`, so expect one harmless 403 per client. Recent google-cloud-storage releases (3.14.1 in wenchang's lockfile) fetch the bucket's metadata in a background thread on the first bucket or object call, to label tracing spans. They do this even when tracing is off. Under `objectUser` the fetch is denied once, the client caches fallback values, and memory operations are unaffected. The denied call can show up in audit logs. To silence it, grant `storage.buckets.get` on the bucket, for example in a custom role, or set `DISABLE_GCS_PYTHON_CLIENT_OTEL_BUCKET_METADATA=true`.
+
 <!--html-->
 <div class="callout"><strong>One bucket, many people.</strong> Every user and project writes into the same bucket under their own path prefix. Access control between users is wenchang's scope rules, not bucket permissions. Anyone who can read the bucket directly can read all of it.</div>
 <!--/html-->
@@ -199,7 +201,7 @@ wenchang has no timeout or retry setting of its own. `GcsStorage` calls google-c
 
 - **`get` retries a generation race.** It reads the object's metadata, then downloads the body only if the generation is unchanged. If the object was replaced or deleted in between, it starts over, up to 3 attempts, then raises `BackendUnavailableError`.
 - **Timeout.** Each GCS request uses google-cloud-storage's default timeout, 60 seconds.
-- **Retries.** google-cloud-storage retries 408, 429, 500, 502, 503, and 504 responses and connection errors, backing off from 1 second, doubling up to 60 seconds between tries, for at most 120 seconds. wenchang requires `google-cloud-storage>=3.14.1`, under which every storage call below is retried.
+- **Retries.** google-cloud-storage retries 408, 429, 500, 502, 503, and 504 responses and connection, protocol, and transport errors (dropped or reset connections, truncated responses, TLS and timeout failures), backing off from 1 second, doubling up to 60 seconds between tries, for at most 120 seconds. wenchang requires `google-cloud-storage>=3.14.1`, under which every storage call below is retried.
 
 | Storage call | GCS request | Retried |
 | --- | --- | --- |
@@ -213,7 +215,7 @@ wenchang has no timeout or retry setting of its own. `GcsStorage` calls google-c
 How a failure reaches the agent:
 
 - **A retried call that keeps failing** raises google-cloud-storage's `google.api_core.exceptions.RetryError` once the 120-second budget runs out. `GcsStorage` maps it to `BackendUnavailableError`, reason `timeout`, so the agent sees a `transient` error and is told to retry later.
-- **A timeout (including a bare 408), connection error, or 429, 500, 502, 503, or 504 that reaches `GcsStorage` without being wrapped in `RetryError`** is mapped to `BackendUnavailableError`, reason `timeout` or `unavailable`, which the agent sees as `transient`. So is a `get` that loses the generation race 3 times.
+- **Any error google-cloud-storage would retry that reaches `GcsStorage` without being wrapped in `RetryError`** is mapped to `BackendUnavailableError`, reason `timeout` or `unavailable`, which the agent sees as `transient`. Timeouts (408, 504, timeout errors) are `timeout`; the rest are `unavailable`. So is a `get` that loses the generation race 3 times.
 - **A failed generation precondition** is not an error here: it becomes the store's `VersionConflictError`, or is skipped by purge.
 - **Anything else**, such as a 403 from missing permissions, propagates unchanged and is an `internal` error.
 
