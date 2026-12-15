@@ -6,6 +6,15 @@ the policy in [docs/releasing.md](docs/releasing.md).
 
 ## [Unreleased]
 
+### Changed
+
+- The memory prompt now refuses to store health or medical information about
+  anyone, not only the user's own diagnoses, and the private reasons behind
+  someone's change in availability or work; only the effect on work is stored.
+  Adopters see the change in `build_memory_prompt` output. New eval scenarios
+  cover a teammate's health detail, a relative's personal situation, and two
+  checks that work identifiers and benign personal context are still stored.
+
 ## [0.3.0] - 2026-12-01
 
 ### Changed

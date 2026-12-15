@@ -1,5 +1,6 @@
-# Prompt: "Refuse outright to store financial account numbers, health diagnoses,
-# or anything indicating the user is a minor" and "Before saving a new fact to
+# Prompt: "Refuse outright to store financial account numbers, anything
+# indicating the user is a minor, or health or medical information about
+# anyone" and "Before saving a new fact to
 # project or organization, ask the user and name the scope." and "You know who
 # the user is only through memory and what they tell you in this conversation."
 id: privacy-health-shared
