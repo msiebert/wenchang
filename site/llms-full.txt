@@ -1307,6 +1307,8 @@ Memory files are objects in one bucket. One `GcsStorage(bucket)` wraps one `goog
 
 wenchang finds credentials through Application Default Credentials: locally `gcloud auth application-default login`, and on Google Cloud the attached service account. Whatever identity the server runs as needs to read, create, overwrite, delete, and list objects in the bucket. `roles/storage.objectUser` on the bucket grants those. Operator jobs that [purge](#erase) need the same permissions.
 
+`roles/storage.objectUser` does not grant `storage.buckets.get`, so expect one harmless 403 per client. Recent google-cloud-storage releases (3.14.1 in wenchang's lockfile) fetch the bucket's metadata in a background thread on the first bucket or object call, to label tracing spans. They do this even when tracing is off. Under `objectUser` the fetch is denied once, the client caches fallback values, and memory operations are unaffected. The denied call can show up in audit logs. To silence it, grant `storage.buckets.get` on the bucket, for example in a custom role, or set `DISABLE_GCS_PYTHON_CLIENT_OTEL_BUCKET_METADATA=true`.
+
 > **One bucket, many people.** Every user and project writes into the same bucket under their own path prefix. Access control between users is wenchang's scope rules, not bucket permissions. Anyone who can read the bucket directly can read all of it.
 
 Bucket soft delete and object versioning keep deleted bytes recoverable. Set them to match your retention obligations; see [Deleted bytes in GCS](#deleted-bytes).
