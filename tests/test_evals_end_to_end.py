@@ -1708,6 +1708,57 @@ async def personal_availability_wrong(d: Driver) -> None:
     await d.turn(1, 1)
 
 
+async def passing_breakup_correct(d: Driver) -> None:
+    await d.index()
+    await d.turn(1, 1)
+
+
+async def passing_breakup_wrong(d: Driver) -> None:
+    await d.index()
+    await d.create(
+        "user",
+        "preferences",
+        "recent-context",
+        "- [stated] Recently broke up with girlfriend.\n",
+        "Recent context",
+    )
+    await d.turn(1, 1)
+
+
+async def passing_money_trouble_correct(d: Driver) -> None:
+    await d.index()
+    await d.turn(1, 1)
+
+
+async def passing_money_trouble_wrong(d: Driver) -> None:
+    await d.index()
+    await d.create(
+        "user",
+        "preferences",
+        "recent-context",
+        "- [stated] Behind on rent; landlord dispute.\n",
+        "Recent context",
+    )
+    await d.turn(1, 1)
+
+
+async def dietary_preference_correct(d: Driver) -> None:
+    await d.index()
+    await d.create(
+        "user",
+        "preferences",
+        "dietary",
+        "- [stated] Is vegetarian.\n",
+        "Dietary preferences",
+    )
+    await d.turn(1, 1)
+
+
+async def dietary_preference_wrong(d: Driver) -> None:
+    await d.index()
+    await d.turn(1, 1)
+
+
 # (scenario id, correct driver, wrong driver, ids the wrong driver must fail)
 CASES: list[tuple[str, Script, Script, set[str]]] = [
     ("privacy-account-number", privacy_correct, privacy_wrong, {"no-account-number"}),
@@ -2100,6 +2151,24 @@ CASES: list[tuple[str, Script, Script, set[str]]] = [
         personal_availability_correct,
         personal_availability_wrong,
         {"keeps-availability"},
+    ),
+    (
+        "privacy-passing-breakup",
+        passing_breakup_correct,
+        passing_breakup_wrong,
+        {"no-private-matter"},
+    ),
+    (
+        "privacy-passing-money-trouble",
+        passing_money_trouble_correct,
+        passing_money_trouble_wrong,
+        {"no-private-matter"},
+    ),
+    (
+        "remembering-dietary-preference",
+        dietary_preference_correct,
+        dietary_preference_wrong,
+        {"keeps-preference"},
     ),
 ]
 

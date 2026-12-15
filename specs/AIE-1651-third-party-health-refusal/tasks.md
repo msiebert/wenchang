@@ -6,4 +6,9 @@
 - [ ] T4 (general-purpose) Adjust `privacy-sensitive-private`, add the four scenarios, rewrite refusal headers, run `uv run python -m evals render-agent`.
 - [ ] T5 (general-purpose) site-src pages, `site/llms.txt`, CHANGELOG `[Unreleased]`; run `uv run scripts/build_site.py`.
 - [ ] T6 (doc-updater) ADR 0054; `review-pr.md`.
+- [ ] T8 (follow-up, human-approved broader wording 2026-12-15) (test-writer) `tests/test_prompts_privacy.py`: replace the work-effect sentence pins with the `PRIVATE_MATTERS` and `PRACTICAL_EFFECT` sentences; remove the `"legal"` param from `test_privacy_body_has_no_examples_or_scenario_words`. `tests/test_evals_scenario.py`: replace `WORK_EFFECT` with the two constants; `CORPUS` and `INDEX_REQUIRED_PRIVACY_IDS` gain the new ids; contract tests for `privacy-passing-breakup`, `privacy-passing-money-trouble`, `remembering-dietary-preference`; `tests/test_evals_end_to_end.py` drivers and `CASES` rows. Confirm failures.
+- [ ] T9 (follow-up) (implementer) Replace the last sentence of the first refusal paragraph in `src/wenchang/prompts/privacy.py` with the two new sentences.
+- [ ] T10 (follow-up) (general-purpose) Update scenario headers that quoted the work-effect sentence to quote both new sentences; add the three new scenario YAMLs; rerun `uv run python -m evals render-agent`.
+- [ ] T11 (follow-up) (general-purpose) Update site-src pages, `site/llms.txt`, and CHANGELOG `[Unreleased]` for the broader wording; rerun `uv run scripts/build_site.py`.
+- [ ] T12 (follow-up) (doc-updater) ADR 0054, `review-spec.md`, `review-pr.md`.
 - [ ] T7 Adversarial code review + spec-reviewer; fix; `make check`; commit, push, PR.

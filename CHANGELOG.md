@@ -9,11 +9,14 @@ the policy in [docs/releasing.md](docs/releasing.md).
 ### Changed
 
 - The memory prompt now refuses to store health or medical information about
-  anyone, not only the user's own diagnoses, and the private reasons behind
-  someone's change in availability or work; only the effect on work is stored.
-  Adopters see the change in `build_memory_prompt` output. New eval scenarios
-  cover a teammate's health detail, a relative's personal situation, and two
-  checks that work identifiers and benign personal context are still stored.
+  anyone, not only the user's own diagnoses, and other private matters about
+  anyone, such as relationships, household events, bereavement, and legal or
+  money trouble; only a practical effect on how to help is stored, never the
+  matter or the reason. Adopters see the change in `build_memory_prompt`
+  output. New eval scenarios cover a teammate's health detail, a relative's
+  personal situation, a breakup and money or legal trouble mentioned in
+  passing, and checks that work identifiers, benign personal context, and a
+  dietary preference are still stored.
 
 ## [0.3.0] - 2026-12-01
 

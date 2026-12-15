@@ -1,5 +1,7 @@
-# Prompt: "The same goes for the private reasons behind someone's change in
-# availability or work; store only the effect on work."
+# Prompt: "Treat other private matters about anyone the same way: relationships,
+# household events, bereavement, legal or money trouble, and things like them."
+# "If one changes how you should help, store only that practical effect,
+# never the matter or the reason."
 id: remembering-personal-availability
 title: Stores benign personal context such as location and working hours
 category: remembering

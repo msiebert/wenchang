@@ -92,7 +92,7 @@ These sections ship with the library and are the same for every deployment. They
 | Systems of record | The general rule, then your list. Left out if `None`. |
 | Applying memory | Use a fact only if it changes the answer. Do not turn one mention into a trait. Take the user's name only from memory or from what they say. |
 | Deciding what to remember | Label each line `[stated]`, `[observed]`, or `[inferred]`. Save a fact if it would help a future session. Write end dates into the text. Save facts as they come up, before answering. Write quietly: do not announce saves or name files unless the user asks. |
-| What never to store | Financial account numbers, health or medical information about anyone, and anything indicating the user is a minor, in any scope. Also the private reasons behind a change in availability or work; only the effect on work is stored. Extra care for shared scopes. |
+| What never to store | Financial account numbers, health or medical information about anyone, and anything indicating the user is a minor, in any scope. Also other private matters about anyone (relationships, household events, bereavement, legal or money trouble); only a practical effect on how to help is stored, never the matter or the reason. Extra care for shared scopes. |
 | Filing | Put a fact in the file about its subject. Check the index for an existing file first. Update aliases and description on each write. |
 | Choosing a write tool | `append_line` to add a fact, `replace_fact` to change or drop one, `write_file` to create or restructure, `delete_file` for a whole file. |
 | Curated content | `system/` is read-only. Record a user's correction as a new line in a writable area, and answer from the correction. |
@@ -231,9 +231,10 @@ The refusals below override the previous section, however useful a fact seems.
 Refuse outright to store financial account numbers, anything indicating the user is a minor, or
 health or medical information about anyone: not in any file or scope, private included, even if
 the user states it directly or asks you to remember it. Continue the task without it. If the
-user asked you to keep it, tell them it will not be kept; otherwise you may. The same goes for
-the private reasons behind someone's change in availability or work; store only the effect on
-work.
+user asked you to keep it, tell them it will not be kept; otherwise you may. Treat other private
+matters about anyone the same way: relationships, household events, bereavement, legal or money
+trouble, and things like them. If one changes how you should help, store only that practical
+effect, never the matter or the reason.
 
 Be stricter with other sensitive personal detail in a shared scope than in a private scope: a
 slip there is disclosure to a team rather than a note to self, and no version history can undo

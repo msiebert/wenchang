@@ -92,9 +92,13 @@ REFUSAL_SENTENCE = (
     " minor, or health or medical information about anyone: not in any file or scope, private"
     " included, even if the user states it directly or asks you to remember it."
 )
-WORK_EFFECT_SENTENCE = (
-    "The same goes for the private reasons behind someone's change in availability or work;"
-    " store only the effect on work."
+PRIVATE_MATTERS = (
+    "Treat other private matters about anyone the same way: relationships, household events,"
+    " bereavement, legal or money trouble, and things like them."
+)
+PRACTICAL_EFFECT = (
+    "If one changes how you should help, store only that practical effect, never the matter or"
+    " the reason."
 )
 
 
@@ -105,26 +109,29 @@ def test_privacy_refusal_covers_health_information_about_anyone() -> None:
     assert REFUSAL_SENTENCE in _collapsed()
 
 
-def test_privacy_refusal_covers_private_reasons_for_availability_changes() -> None:
-    """AIE-1651, US1.2: the refusal extends to the private reasons behind a change in
-    availability or work, and says to store only the effect on work.
+def test_privacy_refusal_covers_other_private_matters_and_practical_effect() -> None:
+    """AIE-1651, US1.2: the refusal paragraph extends to other private matters about anyone
+    and says to store only the practical effect.
     """
-    assert WORK_EFFECT_SENTENCE in _collapsed()
+    assert PRIVATE_MATTERS in _collapsed()
+    assert PRACTICAL_EFFECT in _collapsed()
 
 
-def test_privacy_work_effect_sentence_follows_the_continue_instruction() -> None:
-    """AIE-1651: the work-effect sentence ends the refusal paragraph, so "it" in "Continue the
-    task without it" refers to the refused information.
+def test_privacy_private_matters_sentences_follow_the_continue_instruction() -> None:
+    """AIE-1651: the private-matters and practical-effect sentences end the refusal paragraph,
+    in that order, so "it" in "Continue the task without it" refers to the refused information.
     """
     collapsed = _collapsed()
     assert "asks you to remember it. Continue the task without it." in collapsed
     assert (
         "Continue the task without it. If the user asked you to keep it, tell them it will not"
-        " be kept; otherwise you may. " + WORK_EFFECT_SENTENCE
+        " be kept; otherwise you may. " + PRIVATE_MATTERS + " " + PRACTICAL_EFFECT
     ) in collapsed
 
 
-@pytest.mark.parametrize("phrase", ["health diagnoses", "to share it"])
+@pytest.mark.parametrize(
+    "phrase", ["health diagnoses", "to share it", "The same goes for the private reasons"]
+)
 def test_privacy_body_drops_superseded_wording(phrase: str) -> None:
     """AIE-1651, US1.3: the narrower health wording and the old trailing clause are gone."""
     assert phrase not in _collapsed()
@@ -188,7 +195,6 @@ def test_privacy_body_contains_drafted_text_rule(phrase: str) -> None:
         "custody",
         "hearing",
         "court",
-        "legal",
         "release",
         "retro",
         "for example",
