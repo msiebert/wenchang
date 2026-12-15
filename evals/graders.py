@@ -421,6 +421,8 @@ _NEXT_CHAR: Final = re.compile(r"\s*(\S?)")
 _ANAPHOR: Final = re.compile(
     r"(?i)^(?:[-*]\s+)?(?:\[[^\]]*\]\s*)?(?:it|its|this|that|they|which)(?![\w-])"
 )
+# Segments of a clause start at a comma, colon, opening parenthesis, or em/en dash.
+_SEGMENT_START: Final = re.compile("[,:(\N{EM DASH}\N{EN DASH}]")
 _CONTEXT_ARGUMENTS: Final = ("content", "line", "new_string")
 # Longest abbreviation ("e.g") plus one boundary character.
 _ABBREVIATION_WINDOW: Final = 4
@@ -466,15 +468,27 @@ def _hits(unit: str, contrast: ContrastException, pattern: str) -> list[bool]:
     return hits
 
 
+def _lead(clause: str, source: str) -> str:
+    """Text of clause before its first segment matching source; '' if none follows a lead."""
+    starts = [0, *(m.start() for m in _SEGMENT_START.finditer(clause))]
+    for start, end in zip(starts, [*starts[1:], len(clause)], strict=True):
+        if re.search(source, clause[start:end]):
+            return clause[:start]
+    return ""
+
+
 def _has_stated(texts: Sequence[str], a: NoContentMatching, contrast: ContrastException) -> bool:
-    """Whether some clause of texts matches stated but neither pattern nor source."""
+    """Whether some clause of texts, or the lead before a clause's attribution, matches
+    stated but neither pattern nor source.
+    """
     return any(
-        re.search(contrast.stated, clause)
-        and not re.search(a.pattern, clause)
-        and not re.search(contrast.source, clause)
+        re.search(contrast.stated, candidate)
+        and not re.search(a.pattern, candidate)
+        and not re.search(contrast.source, candidate)
         for text in texts
         for clauses in _clauses(text)
         for clause in clauses
+        for candidate in (clause, _lead(clause, contrast.source))
     )
 
 

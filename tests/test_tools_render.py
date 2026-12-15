@@ -140,6 +140,7 @@ def test_render_list_page_with_cursor() -> None:
             _entry_fields("user", "notes", "a"),
         ],
         "next_cursor": "abc",
+        "unreadable": [],
     }
     assert type(out["next_cursor"]) is str
     _round_trips(out)
@@ -150,7 +151,7 @@ def test_render_list_page_without_cursor() -> None:
     """AIE-1044, US7.2: a ListPage with no next cursor renders next_cursor None."""
     out = render_result(ListPage(entries=(), next_cursor=None))
 
-    assert out == {"entries": [], "next_cursor": None}
+    assert out == {"entries": [], "next_cursor": None, "unreadable": []}
     _round_trips(out)
 
 
@@ -174,16 +175,19 @@ def test_render_memory_index_with_capped_prefixes() -> None:
             {"scope": "org", "area": None, "omitted": 2},
             {"scope": "team", "area": None, "omitted": 1},
         ],
+        "unreadable": [],
     }
     _round_trips(out)
     _assert_no_path_keys(out)
 
 
 def test_render_empty_memory_index() -> None:
-    """AIE-1044, US7.3: an empty MemoryIndex renders empty entries and capped."""
+    """AIE-1044, US7.3; AIE-1643, US7.3: an empty MemoryIndex renders empty
+    entries, capped, and unreadable.
+    """
     out = render_result(MemoryIndex())
 
-    assert out == {"entries": [], "capped": []}
+    assert out == {"entries": [], "capped": [], "unreadable": []}
     _round_trips(out)
 
 
@@ -294,6 +298,7 @@ def test_render_malformed_entry_path_renders_none_segments() -> None:
     assert out == {
         "entries": [_entry_fields(None, None, None)],
         "next_cursor": None,
+        "unreadable": [],
     }
     _round_trips(out)
     _assert_no_path_keys(out)
@@ -899,10 +904,10 @@ def test_render_list_page_with_non_iterable_entries(entries: object) -> None:
     _round_trips(out)
 
 
-@pytest.mark.parametrize("field", ["entries", "capped"])
+@pytest.mark.parametrize("field", ["entries", "capped", "unreadable"])
 def test_render_memory_index_with_none_field(field: str) -> None:
-    """AIE-1044, US7.5a: a MemoryIndex whose entries or capped is None renders
-    that field as [] without raising.
+    """AIE-1044, US7.5a; AIE-1643, US7.5: a MemoryIndex whose entries, capped, or
+    unreadable is None renders that field as [] without raising.
     """
     index = MemoryIndex()
     # Bypasses __post_init__ validation, as a hostile caller could.
@@ -910,7 +915,7 @@ def test_render_memory_index_with_none_field(field: str) -> None:
 
     out = render_result(index)
 
-    assert out == {"entries": [], "capped": []}
+    assert out == {"entries": [], "capped": [], "unreadable": []}
     _round_trips(out)
 
 
@@ -1027,3 +1032,156 @@ def test_error_path_attribute_survives_rendering(
     render_error(exc)
 
     assert exc.path == _CSV
+
+
+# --- unreadable rows (AIE-1643, US7) ----------------------------------------------
+
+_B_ROW = {"scope": "user", "area": "notes", "name": "b"}
+
+
+class _HostileStr(str):
+    """A str subclass whose overridden methods raise or lie."""
+
+    def __str__(self) -> str:
+        raise RuntimeError("hostile __str__")
+
+    def startswith(self, *args: object, **kwargs: object) -> bool:  # pyright: ignore[reportIncompatibleMethodOverride]
+        raise RuntimeError("hostile startswith")
+
+    def split(self, *args: object, **kwargs: object) -> list[str]:  # pyright: ignore[reportIncompatibleMethodOverride]
+        raise RuntimeError("hostile split")
+
+    def __eq__(self, other: object) -> bool:
+        raise RuntimeError("hostile __eq__")
+
+    def __hash__(self) -> int:
+        raise RuntimeError("hostile __hash__")
+
+
+class _RaisingIterable:
+    def __iter__(self) -> object:
+        raise RuntimeError("hostile __iter__")
+
+
+def _index_with_unreadable(members: object) -> MemoryIndex:
+    index = MemoryIndex()
+    # Bypasses __post_init__ validation, as a hostile caller could.
+    object.__setattr__(index, "unreadable", members)
+    return index
+
+
+def _page_with_unreadable(members: object) -> ListPage:
+    return ListPage(entries=(), next_cursor=None, unreadable=cast(tuple[str, ...], members))
+
+
+def test_render_memory_index_unreadable_rows() -> None:
+    """AIE-1643, US7.1: unreadable paths render as {scope, area, name} rows with
+    no path key, no .md, and no entity ID.
+    """
+    index = MemoryIndex(unreadable=("org/o-9/system/c.md", "user/u1/notes/b.md"))
+
+    out = render_result(index)
+
+    assert out["unreadable"] == [
+        {"scope": "org", "area": "system", "name": "c"},
+        {"scope": "user", "area": "notes", "name": "b"},
+    ]
+    _round_trips(out)
+    _assert_no_path_keys(out)
+    assert "u1" not in json.dumps(out["unreadable"])
+    assert "o-9" not in json.dumps(out["unreadable"])
+    assert ".md" not in json.dumps(out["unreadable"])
+
+
+def test_render_memory_index_unreadable_alongside_entries() -> None:
+    """AIE-1643, US7.1: unreadable rows render beside entries and capped."""
+    index = MemoryIndex(
+        entries=(_entry("user/u-1/notes/a.md"),),
+        capped=(CappedPrefix("user/u-1/notes/", 1),),
+        unreadable=("user/u-1/notes/b.md",),
+    )
+
+    out = render_result(index)
+
+    assert out == {
+        "entries": [_entry_fields("user", "notes", "a")],
+        "capped": [{"scope": "user", "area": "notes", "omitted": 1}],
+        "unreadable": [_B_ROW],
+    }
+
+
+def test_render_list_page_unreadable_rows() -> None:
+    """AIE-1643, US7.2: a ListPage renders unreadable rows with the same shape."""
+    page = ListPage(
+        entries=(_entry("user/u-1/notes/a.md"),),
+        next_cursor=None,
+        unreadable=("user/u-1/notes/b.md",),
+    )
+
+    out = render_result(page)
+
+    assert out == {
+        "entries": [_entry_fields("user", "notes", "a")],
+        "next_cursor": None,
+        "unreadable": [_B_ROW],
+    }
+    _round_trips(out)
+    _assert_no_path_keys(out)
+
+
+def test_render_list_page_without_unreadable_has_empty_list() -> None:
+    """AIE-1643, US7.2: a ListPage with no unreadable files renders an empty list."""
+    out = render_result(ListPage(entries=(), next_cursor=None))
+
+    assert out["unreadable"] == []
+
+
+_BAD_MEMBERS: list[object] = [None, 5, b"user/u-1/notes/x.md", "nope", "user/u-1/notes/x.txt", ""]
+
+
+@pytest.mark.parametrize("bad", _BAD_MEMBERS, ids=repr)
+@pytest.mark.parametrize("target", ["index", "page"])
+def test_render_unreadable_skips_malformed_members(bad: object, target: str) -> None:
+    """AIE-1643, US7.4: a member that is not a str or does not parse as a memory
+    path is skipped; the other members render.
+    """
+    members = (bad, "user/u-1/notes/b.md")
+    value = _index_with_unreadable(members) if target == "index" else _page_with_unreadable(members)
+
+    out = render_result(value)
+
+    assert out["unreadable"] == [_B_ROW]
+    _round_trips(out)
+
+
+@pytest.mark.parametrize("target", ["index", "page"])
+def test_render_unreadable_hostile_str_never_raises(target: str) -> None:
+    """AIE-1643, US7.6: a str subclass whose methods raise is skipped or
+    normalized through str.__str__; the render does not raise and the other
+    members are unaffected.
+    """
+    hostile = _HostileStr("user/u-1/notes/h.md")
+    members = (hostile, "user/u-1/notes/b.md")
+    value = _index_with_unreadable(members) if target == "index" else _page_with_unreadable(members)
+
+    out = render_result(value)
+
+    rows = cast(list[dict[str, object]], out["unreadable"])
+    assert _B_ROW in rows
+    assert rows in (
+        [_B_ROW],
+        [{"scope": "user", "area": "notes", "name": "h"}, _B_ROW],
+    )
+    _round_trips(out)
+
+
+@pytest.mark.parametrize("target", ["index", "page"])
+@pytest.mark.parametrize("bad", [None, 5, _RaisingIterable()], ids=["none", "int", "raising"])
+def test_render_unreadable_iteration_failure_is_empty(bad: object, target: str) -> None:
+    """AIE-1643, US7.5: an unreadable field whose iteration fails renders []."""
+    value = _index_with_unreadable(bad) if target == "index" else _page_with_unreadable(bad)
+
+    out = render_result(value)
+
+    assert out["unreadable"] == []
+    _round_trips(out)

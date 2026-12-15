@@ -33,7 +33,7 @@ from wenchang.errors import ErrorCategory, InvalidArgumentError, WenchangError
 from wenchang.file_format import FileMetadata, MetadataFormatError, parse_fact
 from wenchang.identity import Identity, IdentityResolver, check_resolver, resolve_identity
 from wenchang.observer import ToolCallObserver, check_observer, notify_observer
-from wenchang.paths import build_path, build_prefix, is_valid_segment, parse_path
+from wenchang.paths import build_path, build_prefix, is_valid_path, is_valid_segment, parse_path
 from wenchang.scope import ScopePolicy, check_write
 from wenchang.tool_names import TOOL_NAMES, render_tool_names, resolve_tool_names
 from wenchang.transport import TransportClient
@@ -274,6 +274,8 @@ class MemoryTools:
         you. Areas are lowercase ASCII slugs. The `system/` area is read-only.
         A prefix with more files than fit is listed under `capped` with the number omitted; page
         it with `list_prefix(scope, area)`.
+        Files whose metadata cannot be read are listed under `unreadable` by scope, area, and
+        name; they cannot be read, so tell the user rather than retrying.
         """
         # Built from grants, never Identity.scope_map, which a subclass may override.
         scope_map = {scope: grant.entity_id for scope, grant in self._identity.grants.items()}
@@ -296,6 +298,7 @@ class MemoryTools:
 
         Each page returns entries with metadata and version, and a `next_cursor`; until it is
         null, pass it back as `cursor` with the same `scope` and `area` for the next page.
+        Files whose metadata cannot be read appear under `unreadable` instead of `entries`.
         """
         prefix = self._prefix(scope, area)
         if cursor is None:
@@ -687,6 +690,7 @@ def render_result(
             cursor = _str_or_drop(lambda: page.next_cursor)
             if cursor is not _DROP:
                 out["next_cursor"] = cursor
+        out["unreadable"] = _unreadable_rows(_iterate_or_empty(lambda: page.unreadable))
         return out
     if issubclass(kind, MemoryIndex):
         index = cast(MemoryIndex, value)
@@ -696,6 +700,7 @@ def render_result(
                 for entry in _iterate_or_empty(lambda: index.entries)
             ],
             "capped": _capped_rows(_iterate_or_empty(lambda: index.capped)),
+            "unreadable": _unreadable_rows(_iterate_or_empty(lambda: index.unreadable)),
         }
     raise TypeError(f"cannot render a {_type_name(kind)}")
 
@@ -913,6 +918,23 @@ def _capped_rows(caps: list[object]) -> list[dict[str, object]]:
         row = _capped_fields(cap)
         if row is not None:
             rows.append(row)
+    return rows
+
+
+def _unreadable_rows(paths: list[object]) -> list[dict[str, object]]:
+    """Render each unreadable path as scope, area, and name, skipping any that cannot parse."""
+    rows: list[dict[str, object]] = []
+    for member in paths:
+        if not issubclass(type(member), str):
+            continue
+        try:
+            path = str.__str__(cast(str, member))
+            if not is_valid_path(path):
+                continue
+            parts = parse_path(path)
+            rows.append({"scope": parts.scope, "area": parts.area, "name": parts.name})
+        except Exception:
+            continue
     return rows
 
 

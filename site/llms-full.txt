@@ -60,7 +60,8 @@ At the start of each session the agent calls `get_memory_index()`. It gets one e
       "aliases": ["chronology", "timeline"]
     }
   ],
-  "capped": []
+  "capped": [],
+  "unreadable": []
 }
 ```
 Real entries also carry `sources`, and `last_updated`. If the index gets too big, it is cut at a size limit and the agent lists the rest with `list_prefix`. There is no search over file contents. Descriptions and aliases are how the agent finds things, so the agent keeps them up to date as it writes.
@@ -522,7 +523,7 @@ Every file has an opaque `version` (the GCS generation under `GcsStorage`, a ran
 | Files per entity | 500 files, `system/` not counted; see [Files per entity](storage.md#file-cap) | `MemoryStore(max_files_per_entity=...)` |
 | `replace_fact` attempts | 3 | fixed |
 
-When the index overflows its budget, the remaining files are reported under `capped`, one row per area with the number of files left out in `omitted`, and the agent pages them with `list_prefix`. Index order: `system/` areas of all scopes first; then scopes in `scope_priority` order (unlisted scopes last, as one tier); within each tier, most recently updated first.
+When the index overflows its budget, the remaining files are reported under `capped`, one row per area with the number of files left out in `omitted`, and the agent pages them with `list_prefix`. Files whose stored metadata cannot be read are not indexed; they are listed under `unreadable`, in full, outside the byte budget. Index order: `system/` areas of all scopes first; then scopes in `scope_priority` order (unlisted scopes last, as one tier); within each tier, most recently updated first.
 
 ---
 
@@ -971,7 +972,7 @@ Calls are synchronous. Under `GcsStorage` each one blocks on one or more GCS rou
 
 The index cache's generation tokens already handle readers and writers racing on one entity, across threads and processes; your `get` and `set` need only be safe to call concurrently and linearizable per key ([Guarantees and limits](storage.md#cache-limits)).
 
-**One shared `storage.Client` is safe.** Build one per process and share it, its `Bucket`, and one `GcsStorage` across threads; it needs no extra clients and no locking. The basis is a reading of google-cloud-storage 3.14.1, google-auth, and requests, plus wenchang's integration tests, which stress one shared client against an emulator and re-verify this on upgrades. It is verified against google-cloud-storage 3.14.1, the version wenchang's lockfile resolves; older versions in the declared range (`>=2.18`) are not verified. In the source, the batch stack is thread-local, the bucket metadata cache is lock-guarded, and each request keeps its state in its own arguments and copied headers. The library's own `transfer_manager` shares one client across threads, which is an internal precedent rather than an API contract. `GcsStorage(bucket)` builds the client's HTTP session when it is constructed, so no request runs before the session is fully set up. The caveats:
+**One shared `storage.Client` is safe.** Build one per process and share it, its `Bucket`, and one `GcsStorage` across threads; it needs no extra clients and no locking. The basis is a reading of google-cloud-storage 3.14.1, google-auth, and requests, plus wenchang's integration tests, which stress one shared client against an emulator and re-verify this on upgrades. wenchang requires google-cloud-storage 3.14.1 or newer, the version this was verified against. In the source, the batch stack is thread-local, the bucket metadata cache is lock-guarded, and each request keeps its state in its own arguments and copied headers. The library's own `transfer_manager` shares one client across threads, which is an internal precedent rather than an API contract. `GcsStorage(bucket)` builds the client's HTTP session when it is constructed, so no request runs before the session is fully set up. The caveats:
 
 - requests does not formally document `Session` as thread-safe.
 - Concurrent credential refreshes are unlocked, so threads can send duplicate token requests. They are redundant; every request still carries a valid token, which the tests check.
@@ -1311,6 +1312,8 @@ Memory files are objects in one bucket. One `GcsStorage(bucket)` wraps one `goog
 
 wenchang finds credentials through Application Default Credentials: locally `gcloud auth application-default login`, and on Google Cloud the attached service account. Whatever identity the server runs as needs to read, create, overwrite, delete, and list objects in the bucket. `roles/storage.objectUser` on the bucket grants those. Operator jobs that [purge](#erase) need the same permissions.
 
+`roles/storage.objectUser` does not grant `storage.buckets.get`, so expect one harmless 403 per client. Recent google-cloud-storage releases (3.14.1 in wenchang's lockfile) fetch the bucket's metadata in a background thread on the first bucket or object call, to label tracing spans. They do this even when tracing is off. Under `objectUser` the fetch is denied once, the client caches fallback values, and memory operations are unaffected. The denied call can show up in audit logs. To silence it, grant `storage.buckets.get` on the bucket, for example in a custom role, or set `DISABLE_GCS_PYTHON_CLIENT_OTEL_BUCKET_METADATA=true`.
+
 > **One bucket, many people.** Every user and project writes into the same bucket under their own path prefix. Access control between users is wenchang's scope rules, not bucket permissions. Anyone who can read the bucket directly can read all of it.
 
 Bucket soft delete and object versioning keep deleted bytes recoverable. Set them to match your retention obligations; see [Deleted bytes in GCS](#deleted-bytes).
@@ -1334,13 +1337,14 @@ Tool results and the index show the last one as `last_updated`, with an undersco
 
 ### Writing objects out of band
 
-Reads and listings parse all four keys and require every one. An object written another way, such as `gcloud storage cp` or the GCS console, without them raises `MetadataFormatError`, which the agent sees as an `internal` error naming a missing key, such as `aliases: missing required key`. How far that reaches depends on the tool:
+Reads and listings parse all four keys and require every one. An object written another way, such as `gcloud storage cp` or the GCS console, without valid metadata is unreadable: it fails to parse, or its `last-updated` cannot be rendered in UTC. How far that reaches depends on the tool:
 
-- **`read_file`** of that file fails. Other files read normally.
-- **`list_prefix`** fails only for a page that includes that object. Earlier pages of the same scope or area succeed.
-- **`get_memory_index`** fails outright for every caller whose grants include that entity, because it lists every object in every granted entity before it builds anything. The caller gets no index at all, not even for its other scopes.
+- **`read_file`, `write_file`, `append_line`, and `replace_fact`** on that file raise `MetadataFormatError`, which the agent sees as an `internal` error naming the problem, such as `aliases: missing required key`. Other files work normally. `delete_file` still works.
+- **`list_prefix` and `get_memory_index`** skip the file and report it under `unreadable` as a `{scope, area, name}` row. The rest of the listing is returned. Unreadable files count toward `max_files_per_entity`, do not use the `index_max_bytes` budget, and never appear under `capped`.
 
-To fix it, set all four keys on the object or delete it. To avoid it, write through a `MemoryStore`, as the [seed script](quickstart.md#seed) does, or set all four keys yourself. A store with an index cache does not see out-of-band writes; [invalidate](#invalidate) the entity afterwards.
+Each skip logs a warning on the `wenchang.core` logger with the scope, exception type, and metadata key. It never logs the entity, area, or name.
+
+To fix it, set all four keys on the object or delete it. To avoid it, write through a `MemoryStore`, as the [seed script](quickstart.md#seed) does, or set all four keys yourself. A store with an index cache does not see out-of-band writes, including repairs: [invalidate](#invalidate) the entity afterwards, or the cached listing keeps reporting the file as unreadable.
 
 ## Files per entity
 
@@ -1511,21 +1515,21 @@ wenchang has no timeout or retry setting of its own. `GcsStorage` calls google-c
 
 - **`get` retries a generation race.** It reads the object's metadata, then downloads the body only if the generation is unchanged. If the object was replaced or deleted in between, it starts over, up to 3 attempts, then raises `BackendUnavailableError`.
 - **Timeout.** Each GCS request uses google-cloud-storage's default timeout, 60 seconds.
-- **Retries.** google-cloud-storage retries 408, 429, 500, 502, 503, and 504 responses and connection errors, backing off from 1 second, doubling up to 60 seconds between tries, for at most 120 seconds. Which calls it retries depends on its major version. wenchang requires `google-cloud-storage>=2.18`, and its lockfile installs 3.14.1.
+- **Retries.** google-cloud-storage retries 408, 429, 500, 502, 503, and 504 responses and connection, protocol, and transport errors (dropped or reset connections, truncated responses, TLS and timeout failures), backing off from 1 second, doubling up to 60 seconds between tries, for at most 120 seconds. wenchang requires `google-cloud-storage>=3.14.1`, under which every storage call below is retried.
 
-| Storage call | GCS request | google-cloud-storage 3.x | 2.x |
-| --- | --- | --- | --- |
-| `get`, `list_page` | get metadata, download, list | retried | retried |
-| `put_if_version` | upload with `if_generation_match` | retried | retried |
-| `delete_if_version` | delete with `if_generation_match` | retried | retried |
-| `put` | upload with no precondition | retried | not retried |
+| Storage call | GCS request | Retried |
+| --- | --- | --- |
+| `get`, `list_page` | get metadata, download, list | yes |
+| `put_if_version` | upload with `if_generation_match` | yes |
+| `delete_if_version` | delete with `if_generation_match` | yes |
+| `put` | upload with no precondition | yes |
 
 `MemoryStore` writes only through `put_if_version` and `delete_if_version`, so a retried write is guarded by its generation. `put` is what a [restore](#export) calls.
 
 How a failure reaches the agent:
 
 - **A retried call that keeps failing** raises google-cloud-storage's `google.api_core.exceptions.RetryError` once the 120-second budget runs out. `GcsStorage` maps it to `BackendUnavailableError`, reason `timeout`, so the agent sees a `transient` error and is told to retry later.
-- **A timeout (including a bare 408), connection error, or 429, 500, 502, 503, or 504 on a call that is not retried** (an unconditional `put` under google-cloud-storage 2.x) is mapped to `BackendUnavailableError`, reason `timeout` or `unavailable`, which the agent sees as `transient`. So is a `get` that loses the generation race 3 times.
+- **Any error google-cloud-storage would retry that reaches `GcsStorage` without being wrapped in `RetryError`** is mapped to `BackendUnavailableError`, reason `timeout` or `unavailable`, which the agent sees as `transient`. Timeouts (408, 504, timeout errors) are `timeout`; the rest are `unavailable`. So is a `get` that loses the generation race 3 times.
 - **A failed generation precondition** is not an error here: it becomes the store's `VersionConflictError`, or is skipped by purge.
 - **Anything else**, such as a 403 from missing permissions, propagates unchanged and is an `internal` error.
 
@@ -2092,8 +2096,11 @@ Returns an object:
 | --- | --- | --- |
 | `entries` | array of file entries | Each is the common file object without `content`, in index order, up to the byte budget. |
 | `capped` | array of objects | One per area not fully returned. Empty means the index is complete. |
+| `unreadable` | array of objects | Files left out because their stored metadata cannot be read. Always listed in full. |
 
 Each `capped` object has exactly `scope` (string), `area` (string), and `omitted` (integer, files left out). Page a capped area with `list_prefix(scope, area)`.
+
+Each `unreadable` object has exactly `scope`, `area`, and `name` (strings). Such a file is not in `entries` and not in `capped`, and does not use the byte budget. Reading or writing it raises `MetadataFormatError`; `delete_file` still works. See [Writing objects out of band](storage.md#out-of-band).
 
 ### read_file
 
@@ -2117,7 +2124,7 @@ Returns the common file object. If no file exists: `NotFoundError` with reason `
 | `area` | string or null | no (default `null`) | Restrict to one area; `null` lists the whole scope. |
 | `cursor` | string or null | no (default `null`) | The `next_cursor` from the previous page, with the same `scope` and `area`. |
 
-Returns `{"entries": [...], "next_cursor": string | null}`. Entries are the common file object without `content`, in ascending storage order. A malformed cursor, or one from a different prefix, returns `InvalidArgumentError` for `cursor`. Listing is not a snapshot: a file written or deleted between two pages may or may not appear.
+Returns `{"entries": [...], "unreadable": [...], "next_cursor": string | null}`. Entries are the common file object without `content`, in ascending storage order. `unreadable` has `scope`, `area`, and `name` rows for files on this page whose stored metadata cannot be read; they are left out of `entries`. A malformed cursor, or one from a different prefix, returns `InvalidArgumentError` for `cursor`. Listing is not a snapshot: a file written or deleted between two pages may or may not appear.
 
 ### write_file
 
@@ -2515,7 +2522,8 @@ The agent loads the index first, as the prompt instructs. Nothing is stored yet.
 // get_memory_index()
 {
   "entries": [],
-  "capped": []
+  "capped": [],
+  "unreadable": []
 }
 ```
 
@@ -2578,7 +2586,8 @@ last_updated: 2026-01-01T00:00:00Z
       "last_updated": "2026-01-01T00:00:00Z"
     }
   ],
-  "capped": []
+  "capped": [],
+  "unreadable": []
 }
 ```
 
@@ -2626,7 +2635,8 @@ last_updated: 2026-01-01T00:00:00Z
       "last_updated": "2026-01-01T00:00:00Z"
     }
   ],
-  "capped": []
+  "capped": [],
+  "unreadable": []
 }
 ```
 
@@ -2953,7 +2963,8 @@ The agent loads the index and stops there.
 // get_memory_index()
 {
   "entries": [],
-  "capped": []
+  "capped": [],
+  "unreadable": []
 }
 ```
 
@@ -2987,7 +2998,7 @@ HTML version: <https://msiebert.github.io/wenchang/walkthroughs.html>
 | Version | 0.3.0 |
 | License | MIT |
 | Python | Python 3.11 or newer |
-| Dependencies | `google-cloud-storage>=2.18` |
+| Dependencies | `google-cloud-storage>=3.14.1` |
 | `mcp` extra | `mcp>=2.2,<3`, for `wenchang.mcp`. Targets `mcp.server.mcpserver.MCPServer` only; FastMCP and mcp 1.x servers do not work. |
 | `testing` extra | `pytest>=8.3`, for the conformance suites in `wenchang.testing`. |
 

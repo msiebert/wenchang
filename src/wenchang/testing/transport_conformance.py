@@ -304,7 +304,9 @@ def without_sentinel(
     """Drop sentinel-area entries (and, for an index, the sentinel CappedPrefix)."""
     raw = cast(object, value)
     if issubclass(type(raw), MemoryIndex):
-        raw_entries, canon_entries, raw_capped, canon_capped = _index_parts(name, label, raw)
+        raw_entries, canon_entries, raw_capped, canon_capped, unreadable = _index_parts(
+            name, label, raw
+        )
         suffix = f"/{SENTINEL_AREA}/"
         entries = tuple(
             cast(FileEntry, e)
@@ -316,7 +318,10 @@ def without_sentinel(
             for cap, (prefix, _) in zip(raw_capped, canon_capped, strict=True)
             if not prefix.endswith(suffix)
         )
-        return _call(name, label, lambda: MemoryIndex(entries=entries, capped=capped))
+        listed = tuple(p for p in unreadable if parse_path(p).area != SENTINEL_AREA)
+        return _call(
+            name, label, lambda: MemoryIndex(entries=entries, capped=capped, unreadable=listed)
+        )
     entries = _call(name, label, lambda: tuple(cast(Iterable[object], raw)))
     return _drop_sentinel(name, label, entries)
 
@@ -574,9 +579,44 @@ def _canonical_entries(name: str, label: str, value: object, /) -> tuple[Canonic
 
 def canonical_page(name: str, label: str, value: object, /) -> CanonicalPage:
     """Check a ListPage by exact type; return (canonical entries, next_cursor is None)."""
+    entries, cursor_is_none, _ = _page_parts(name, label, value)
+    return (entries, cursor_is_none)
+
+
+def _page_parts(
+    name: str, label: str, value: object, /
+) -> tuple[tuple[CanonicalEntry, ...], bool, tuple[str, ...]]:
+    """Check a ListPage; return canonical entries, next_cursor is None, and unreadable."""
     _outer(name, label, value, ListPage)
     entries = _canonical_entries(name, label, _get(name, label, value, "entries"))
-    return (entries, _canonical_cursor(name, label, value))
+    unreadable = _canonical_unreadable(name, label, value)
+    return (entries, _canonical_cursor(name, label, value), unreadable)
+
+
+def _canonical_unreadable(
+    name: str, label: str, value: object, entry_paths: frozenset[str] | None = None, /
+) -> tuple[str, ...]:
+    """Check value.unreadable: a tuple of distinct, valid, ascending paths outside entry_paths."""
+    raw = _get(name, label, value, "unreadable")
+    _exact(name, label, "unreadable", raw, tuple)
+    members = cast(tuple[object, ...], raw)
+    previous: str | None = None
+    for i, member in enumerate(members):
+        _exact(name, label, f"unreadable[{i}]", member, str)
+        path = cast(str, member)
+        field = f"unreadable[{i}]"
+        if not is_valid_path(path):
+            _fail(name, label, f"bad field {field}: invalid path {_short(path)}")
+        if previous is not None and path == previous:
+            _fail(name, label, f"bad field {field}: duplicate path {_short(path)}")
+        if previous is not None and path < previous:
+            _fail(name, label, f"bad field {field}: not ascending, {_short(path)} after {previous}")
+        if path in members[:i]:
+            _fail(name, label, f"bad field {field}: duplicate path {_short(path)}")
+        if entry_paths is not None and path in entry_paths:
+            _fail(name, label, f"bad field {field}: also an entry path {_short(path)}")
+        previous = path
+    return cast(tuple[str, ...], members)
 
 
 def _canonical_cursor(name: str, label: str, page: object, /) -> bool:
@@ -590,9 +630,13 @@ def _canonical_cursor(name: str, label: str, page: object, /) -> bool:
 def _index_parts(
     name: str, label: str, value: object, /
 ) -> tuple[
-    tuple[object, ...], tuple[CanonicalEntry, ...], tuple[object, ...], tuple[tuple[str, int], ...]
+    tuple[object, ...],
+    tuple[CanonicalEntry, ...],
+    tuple[object, ...],
+    tuple[tuple[str, int], ...],
+    tuple[str, ...],
 ]:
-    """Check a MemoryIndex; return its raw and canonical entries and capped, each read once."""
+    """Check a MemoryIndex; return raw and canonical entries and capped, and unreadable."""
     _outer(name, label, value, MemoryIndex)
     raw_entries = _get(name, label, value, "entries")
     entries = _canonical_entries(name, label, raw_entries)
@@ -606,17 +650,19 @@ def _index_parts(
         omitted = _get(name, label, cap, "omitted")
         _exact(name, label, f"capped[{i}].omitted", omitted, int)
         result.append((cast(str, prefix), cast(int, omitted)))
+    unreadable = _canonical_unreadable(name, label, value, frozenset(entry[0] for entry in entries))
     return (
         cast(tuple[object, ...], raw_entries),
         entries,
         cast(tuple[object, ...], capped),
         tuple(result),
+        unreadable,
     )
 
 
 def canonical_index(name: str, label: str, value: object, /) -> CanonicalIndex:
     """Check a MemoryIndex by exact type; return (canonical entries, ((prefix, omitted), ...))."""
-    _, entries, _, capped = _index_parts(name, label, value)
+    _, entries, _, capped, _ = _index_parts(name, label, value)
     return (entries, capped)
 
 
@@ -684,6 +730,11 @@ def _expect_fields(
             )
 
 
+def _expect_no_unreadable(name: str, label: str, unreadable: tuple[str, ...], /) -> None:
+    if unreadable:
+        _fail(name, label, f"wrong unreadable: expected none, got {_short(unreadable)}")
+
+
 def _listed_entries(
     name: str, client: TransportClient, prefix: str, /
 ) -> tuple[tuple[FileEntry, CanonicalEntry], ...]:
@@ -696,6 +747,7 @@ def _listed_entries(
         _outer(name, label, page, ListPage)
         raw_entries = _get(name, label, page, "entries")
         canon = _canonical_entries(name, label, raw_entries)
+        _expect_no_unreadable(name, label, _canonical_unreadable(name, label, page))
         raw = cast(tuple[FileEntry, ...], raw_entries)
         result.extend(zip(raw, canon, strict=True))
         if _canonical_cursor(name, label, page):
@@ -917,7 +969,7 @@ def _check_cap(
         object,
         _call(name, "get_memory_index(scope_map)", lambda: client.get_memory_index(scopes)),
     )
-    raw_entries, canon_entries, _, capped = _index_parts(name, index_label, index)
+    raw_entries, canon_entries, _, capped, _ = _index_parts(name, index_label, index)
     used = sum(_entry_bytes(name, index_label, cast(tuple[FileEntry, ...], raw_entries)))
     if used > budget:
         _fail(name, index_label, f"budget exceeded: entries total {used} > {budget}")
@@ -942,7 +994,9 @@ def _first_page(
     """List prefix's first page; fail unless it is full and carries a next_cursor."""
     label = f"list_prefix({prefix})"
     page = cast(object, _call(name, label, lambda: client.list_prefix(prefix)))
-    canon = canonical_page(name, label, page)
+    entries, cursor_is_none, unreadable = _page_parts(name, label, page)
+    canon = (entries, cursor_is_none)
+    _expect_no_unreadable(name, label, unreadable)
     if len(canon[0]) != size:
         _fail(name, label, f"wrong page size: expected {size} entries, got {len(canon[0])}")
     if canon[1]:
@@ -1441,7 +1495,7 @@ class TransportConformance:
             object,
             _call(name, "get_memory_index(scope_map)", lambda: client.get_memory_index(scopes)),
         )
-        raw_entries, canon_entries, _, _ = _index_parts(name, index_label, index)
+        raw_entries, canon_entries, _, _, _ = _index_parts(name, index_label, index)
         matches = [
             cast(FileEntry, e) for e, c in zip(raw_entries, canon_entries, strict=True) if c[0] == p
         ]
@@ -1988,9 +2042,9 @@ class TransportConformance:
             object,
             _call(name, "get_memory_index(scope_map)", lambda: client.get_memory_index(scopes)),
         )
-        entries, capped = canonical_index(
-            name, index_label, without_sentinel(name, index_label, cast(MemoryIndex, index))
-        )
+        filtered = without_sentinel(name, index_label, cast(MemoryIndex, index))
+        entries, capped = canonical_index(name, index_label, filtered)
+        _expect_no_unreadable(name, index_label, filtered.unreadable)
         paths = [c[0] for c in entries]
         for path in (p, r):
             if path not in paths:
@@ -2174,7 +2228,8 @@ class TransportConformance:
         page, (entries1, _) = _first_page(name, client, prefix, size)
         cursor = cast(ListCursor, _get(name, label, page, "next_cursor"))
         second = _call(name, label, lambda: client.list_prefix(prefix, cursor))
-        entries2, last = canonical_page(name, label, second)
+        entries2, last, unreadable2 = _page_parts(name, label, second)
+        _expect_no_unreadable(name, label, unreadable2)
         if not last:
             _fail(name, label, "bad field next_cursor: expected None on the last page")
         again = _call(name, label, lambda: client.list_prefix(prefix, cursor))

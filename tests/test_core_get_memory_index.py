@@ -21,7 +21,7 @@ from wenchang.core import (
     index_entry_bytes,
 )
 from wenchang.errors import BackendUnavailableError, TransientReason
-from wenchang.file_format import FileMetadata, MetadataFormatError, metadata_to_map
+from wenchang.file_format import FileMetadata, metadata_to_map
 from wenchang.storage import ListedObject, Storage, StoredObject
 from wenchang.storage.memory import InMemoryStorage
 from wenchang.version_token import VersionToken
@@ -400,26 +400,27 @@ def test_index_drain_does_not_stop_on_an_empty_page() -> None:
 
 
 def test_index_propagates_metadata_format_error() -> None:
-    """Corrupt metadata on a well-formed key raises MetadataFormatError,
-    unwrapped (AIE-1046, US1.7).
+    """Corrupt metadata on a well-formed key is reported in `unreadable`
+    and the other files are still indexed; nothing raises (AIE-1046, US1.7;
+    updated by AIE-1643, US2.1).
     """
     storage = InMemoryStorage()
     bad_map = dict(metadata_to_map(_metadata(T1)))
     del bad_map["description"]
     storage.put("user/u-1/notes/a.md", b"body", bad_map)
+    _seed(storage, "user/u-1/notes/b.md", T2)
     store = _new_store(storage)
 
-    with pytest.raises(MetadataFormatError) as excinfo:
-        store.get_memory_index({"user": "u-1"})
+    index = store.get_memory_index({"user": "u-1"})
 
-    assert type(excinfo.value) is MetadataFormatError
-    assert excinfo.value.key == "description"
+    assert index.unreadable == ("user/u-1/notes/a.md",)
+    assert _paths(index) == ["user/u-1/notes/b.md"]
 
 
 def test_index_unrenderable_entry_raises_regardless_of_cap() -> None:
-    """An entry whose last-updated parses but cannot be rendered raises
-    MetadataFormatError even when a tiny cap would omit it: every entry's
-    size is computed before capping (AIE-1046, US1.10, US1.7).
+    """An entry whose last-updated parses but cannot be rendered is in
+    `unreadable` regardless of a tiny cap, and never in entries or capped
+    (AIE-1046, US1.10, US1.7; updated by AIE-1643, US2.3).
     """
     storage = InMemoryStorage()
     _seed(storage, "user/u-1/notes/a.md", T1)
@@ -428,10 +429,11 @@ def test_index_unrenderable_entry_raises_regardless_of_cap() -> None:
     storage.put("user/u-1/notes/b.md", b"body", bad_map)
     store = MemoryStore(storage, index_max_bytes=10)
 
-    with pytest.raises(MetadataFormatError) as excinfo:
-        store.get_memory_index({"user": "u-1"})
+    index = store.get_memory_index({"user": "u-1"})
 
-    assert excinfo.value.key == "last-updated"
+    assert index.unreadable == ("user/u-1/notes/b.md",)
+    assert "user/u-1/notes/b.md" not in _paths(index)
+    assert all(c.prefix != "user/u-1/notes/b.md" for c in index.capped)
 
 
 def test_index_propagates_backend_unavailable_error_unwrapped() -> None:
@@ -1088,3 +1090,193 @@ def test_index_max_bytes_accepts_non_int_positive_values(cap: object) -> None:
     store = MemoryStore(InMemoryStorage(), index_max_bytes=cap)  # pyright: ignore[reportArgumentType]
 
     assert store.index_max_bytes == cap
+
+
+# --- AIE-1643: unreadable files are reported, not raised ----------------------
+
+
+def _seed_corrupt(storage: InMemoryStorage, path: str) -> None:
+    bad_map = dict(metadata_to_map(_metadata(T1)))
+    del bad_map["description"]
+    storage.put(path, b"body", bad_map)
+
+
+def _seed_overflow(storage: InMemoryStorage, path: str) -> None:
+    bad_map = dict(metadata_to_map(_metadata(T1)))
+    bad_map["last-updated"] = "0001-01-01T00:00:00+05:00"
+    storage.put(path, b"body", bad_map)
+
+
+def test_index_unreadable_across_scopes_keeps_readable_entries() -> None:
+    """A corrupt file in `user` does not stop `project` or the other `user`
+    files from being indexed (AIE-1643, US2.1).
+    """
+    storage = InMemoryStorage()
+    _seed(storage, "user/u-1/notes/a.md", T1)
+    _seed_corrupt(storage, "user/u-1/notes/b.md")
+    _seed(storage, "project/p-1/notes/c.md", T2)
+    store = _new_store(storage)
+
+    index = store.get_memory_index({"user": "u-1", "project": "p-1"})
+
+    assert sorted(_paths(index)) == ["project/p-1/notes/c.md", "user/u-1/notes/a.md"]
+    assert index.unreadable == ("user/u-1/notes/b.md",)
+
+
+def test_index_unreadable_from_two_scopes_sorted_by_full_path() -> None:
+    """Corrupt files in two scopes are both reported, sorted ascending by
+    full path (AIE-1643, US2.2).
+    """
+    storage = InMemoryStorage()
+    _seed_corrupt(storage, "user/u-1/notes/a.md")
+    _seed_corrupt(storage, "org/o-9/notes/z.md")
+    _seed(storage, "user/u-1/notes/ok.md", T1)
+    _seed(storage, "org/o-9/notes/ok.md", T2)
+    store = _new_store(storage)
+
+    index = store.get_memory_index(SCOPE_MAP)
+
+    assert index.unreadable == ("org/o-9/notes/z.md", "user/u-1/notes/a.md")
+    assert sorted(_paths(index)) == ["org/o-9/notes/ok.md", "user/u-1/notes/ok.md"]
+
+
+def test_index_utc_overflow_file_unreadable_with_large_cap() -> None:
+    """A last-updated that overflows on UTC render is unreadable, not in
+    entries or capped (AIE-1643, US2.3).
+    """
+    storage = InMemoryStorage()
+    _seed(storage, "user/u-1/notes/a.md", T1)
+    _seed_overflow(storage, "user/u-1/notes/b.md")
+    store = _new_store(storage)
+
+    index = store.get_memory_index({"user": "u-1"})
+
+    assert index.unreadable == ("user/u-1/notes/b.md",)
+    assert _paths(index) == ["user/u-1/notes/a.md"]
+    assert index.capped == ()
+
+
+def test_index_unreadable_with_everything_capped_counts_only_readable() -> None:
+    """With a cap so small every readable entry is capped, the unreadable
+    path is still reported and capped counts only readable entries
+    (AIE-1643, US2.4).
+    """
+    storage = InMemoryStorage()
+    _seed(storage, "user/u-1/notes/a.md", T1)
+    _seed(storage, "user/u-1/notes/c.md", T2)
+    _seed_overflow(storage, "user/u-1/notes/b.md")
+    store = _new_store(storage, index_max_bytes=1)
+
+    index = store.get_memory_index({"user": "u-1"})
+
+    assert index.entries == ()
+    assert index.unreadable == ("user/u-1/notes/b.md",)
+    assert [(c.prefix, c.omitted) for c in index.capped] == [("user/u-1/notes/", 2)]
+
+
+def test_index_unreadable_adds_nothing_to_byte_budget() -> None:
+    """Entries and capped equal what the same store returns with the
+    unreadable files removed, under a tight cap (AIE-1643, US2.5).
+    """
+    clean = InMemoryStorage()
+    dirty = InMemoryStorage()
+    for storage in (clean, dirty):
+        _seed(storage, "user/u-1/notes/a.md", T1)
+        _seed(storage, "user/u-1/notes/b.md", T2)
+        _seed(storage, "user/u-1/other/c.md", T3)
+    _seed_corrupt(dirty, "user/u-1/notes/aa.md")
+    _seed_overflow(dirty, "user/u-1/other/a.md")
+    _seed_corrupt(dirty, "user/u-1/zzz/z.md")
+    cap = sum(_sizes(_new_store(clean), ["user/u-1/notes/a.md"])) + 5
+
+    expected = _new_store(clean, index_max_bytes=cap).get_memory_index({"user": "u-1"})
+    actual = _new_store(dirty, index_max_bytes=cap).get_memory_index({"user": "u-1"})
+
+    assert expected.capped != ()
+    assert actual.entries == expected.entries
+    assert actual.capped == expected.capped
+    assert actual.unreadable == (
+        "user/u-1/notes/aa.md",
+        "user/u-1/other/a.md",
+        "user/u-1/zzz/z.md",
+    )
+
+
+def test_index_fifty_unreadable_files_with_tiny_cap_all_reported() -> None:
+    """50 unreadable files with index_max_bytes=1 are all reported, sorted,
+    without duplicates, none in entries or capped (AIE-1643, US2.6).
+    """
+    storage = InMemoryStorage()
+    paths = [f"user/u-1/notes/f{i:02d}.md" for i in range(50)]
+    for path in paths:
+        _seed_corrupt(storage, path)
+    store = _new_store(storage, index_max_bytes=1, list_page_size=7)
+
+    index = store.get_memory_index({"user": "u-1"})
+
+    assert index.unreadable == tuple(sorted(paths))
+    assert len(set(index.unreadable)) == 50
+    assert index.entries == ()
+    assert index.capped == ()
+
+
+def test_index_parse_failure_and_sizing_failure_both_unreadable_sorted() -> None:
+    """A parse failure and a sizing failure are both reported, sorted, no
+    duplicates (AIE-1643, US2.7).
+    """
+    storage = InMemoryStorage()
+    _seed_overflow(storage, "user/u-1/notes/a.md")
+    _seed_corrupt(storage, "user/u-1/notes/b.md")
+    _seed(storage, "user/u-1/notes/c.md", T1)
+    store = _new_store(storage)
+
+    index = store.get_memory_index({"user": "u-1"})
+
+    assert index.unreadable == ("user/u-1/notes/a.md", "user/u-1/notes/b.md")
+    assert _paths(index) == ["user/u-1/notes/c.md"]
+
+
+def test_index_without_unreadable_files_has_empty_unreadable() -> None:
+    """A store with only readable files has unreadable == () (AIE-1643, US2.8)."""
+    storage = InMemoryStorage()
+    _seed(storage, "user/u-1/notes/a.md", T1)
+    store = _new_store(storage)
+
+    assert store.get_memory_index({"user": "u-1"}).unreadable == ()
+
+
+def test_index_empty_scope_map_equals_empty_memory_index() -> None:
+    """An empty scope_map returns MemoryIndex() (AIE-1643, US2.9)."""
+    store = _new_store(InMemoryStorage())
+
+    assert store.get_memory_index({}) == MemoryIndex()
+
+
+def test_index_reports_corrupt_file_in_system_area() -> None:
+    """A corrupt file in the system area is reported like any other
+    (AIE-1643, US2.10).
+    """
+    storage = InMemoryStorage()
+    _seed_corrupt(storage, "user/u-1/system/s.md")
+    _seed(storage, "user/u-1/notes/a.md", T1)
+    store = _new_store(storage)
+
+    index = store.get_memory_index({"user": "u-1"})
+
+    assert index.unreadable == ("user/u-1/system/s.md",)
+    assert _paths(index) == ["user/u-1/notes/a.md"]
+
+
+def test_index_unreadable_ignores_list_prefix_override() -> None:
+    """A subclass overriding list_prefix does not affect what is reported
+    unreadable (AIE-1643, US2.11).
+    """
+    storage = InMemoryStorage()
+    _seed_corrupt(storage, "user/u-1/notes/b.md")
+    _seed(storage, "user/u-1/notes/a.md", T1)
+    store = _EmptyListingStore(storage, clock=lambda: T1)
+
+    index = store.get_memory_index({"user": "u-1"})
+
+    assert index.unreadable == ("user/u-1/notes/b.md",)
+    assert _paths(index) == ["user/u-1/notes/a.md"]

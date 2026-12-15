@@ -14,6 +14,13 @@ Terms as used throughout wenchang and its spec.
   the cap. A create past it fails with the recoverable
   `FileQuotaExceededError`, telling the agent to add to an existing file or
   merge and delete files. Soft: concurrent creates can exceed it.
+- **Unreadable** — a file whose stored metadata cannot be parsed or sized
+  (a missing key, a bad `last-updated`, one that overflows on UTC render).
+  `list_prefix` and `get_memory_index` skip it and report its path in
+  `unreadable`, outside the index byte budget and in full; the agent sees
+  it as a `{scope, area, name}` row and should tell the user rather than
+  retry. Reading or writing that file still fails with
+  `MetadataFormatError`, and it counts toward the file cap.
 - **Area** — a folder grouping files by subject matter within a scope
   (e.g. `preferences`, `taxonomy`). Adopter-seeded, agent-extensible.
 - **Scope** — a named visibility tier keyed by an entity ID (e.g. user,

@@ -215,7 +215,24 @@ def index_entry_bytes(entry: FileEntry) -> int:
     )
 
 
-def _encode_listing(token: str, entries: Sequence[FileEntry]) -> str:
+def _log_unreadable(path: str, key: str | None) -> None:
+    """Warn that `path` was skipped, naming its scope and, when known, the metadata key.
+
+    Never names the entity, area, or file name.
+    """
+    scope = parse_path(path).scope
+    if key is None:
+        _logger.warning("skipped file with unreadable metadata in scope %r", scope)
+    else:
+        _logger.warning(
+            "skipped file with unreadable metadata in scope %r: %s (metadata key %r)",
+            scope,
+            _type_name(MetadataFormatError),
+            key,
+        )
+
+
+def _encode_listing(token: str, entries: Sequence[FileEntry], unreadable: Sequence[str]) -> str:
     """Encode an entity's listing, tagged with `token`, as compact JSON."""
     return json.dumps(
         {
@@ -231,6 +248,7 @@ def _encode_listing(token: str, entries: Sequence[FileEntry]) -> str:
                 }
                 for e in entries
             ],
+            "unreadable": sorted(unreadable),
         },
         separators=(",", ":"),
     )
@@ -280,8 +298,27 @@ def _decode_entry(raw: object, prefix: str) -> FileEntry | None:
     return FileEntry(path, metadata, VersionToken(version))
 
 
-def _decode_listing(raw: str, token: str, prefix: str) -> tuple[FileEntry, ...] | None:
-    """The entries in `raw` if it is a valid listing tagged `token` under `prefix`, else None."""
+def _decode_unreadable(raw: object, prefix: str, entry_paths: set[str]) -> tuple[str, ...] | None:
+    if type(raw) is not list:
+        return None
+    seen: set[str] = set()
+    for item in cast(list[object], raw):
+        if (
+            type(item) is not str
+            or not is_valid_path(item)
+            or not item.startswith(prefix)
+            or item in seen
+            or item in entry_paths
+        ):
+            return None
+        seen.add(item)
+    return tuple(cast(list[str], raw))
+
+
+def _decode_listing(
+    raw: str, token: str, prefix: str
+) -> tuple[tuple[FileEntry, ...], tuple[str, ...]] | None:
+    """Entries and unreadable paths in `raw` if a valid listing tagged `token` under `prefix`."""
     try:
         decoded: object = json.loads(raw)
     except (ValueError, RecursionError):
@@ -302,15 +339,26 @@ def _decode_listing(raw: str, token: str, prefix: str) -> tuple[FileEntry, ...] 
             return None
         paths.add(entry.path)
         entries.append(entry)
-    return tuple(entries)
+    unreadable: tuple[str, ...] = ()
+    if "unreadable" in top:
+        decoded_unreadable = _decode_unreadable(top["unreadable"], prefix, paths)
+        if decoded_unreadable is None:
+            return None
+        unreadable = decoded_unreadable
+    return tuple(entries), unreadable
 
 
 @dataclass(frozen=True)
 class ListPage:
-    """One page of list_prefix results, with a cursor for the next page."""
+    """One page of list_prefix results, with a cursor for the next page.
+
+    `unreadable` holds, in path order, the paths on this page whose metadata
+    could not be read or sized; they are not in `entries`.
+    """
 
     entries: tuple[FileEntry, ...]
     next_cursor: ListCursor | None
+    unreadable: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -352,16 +400,24 @@ class MemoryIndex:
     tier if none is configured; within each tier by last-updated, most
     recent first. `capped` lists every prefix not fully returned once the
     byte budget was reached; an empty `capped` means the index is complete.
+    `unreadable` lists, ascending by path, files whose stored metadata could
+    not be read or sized. They are never in `entries` or `capped` and do not
+    count against `index_max_bytes`; the list is not capped.
     """
 
     entries: tuple[FileEntry, ...] = ()
     capped: tuple[CappedPrefix, ...] = ()
+    unreadable: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
         # Exact types: a subclass can lie through __iter__, __eq__, __hash__, or
         # __getattribute__, defeating duplicate detection and equality.
-        if type(self.entries) is not tuple or type(self.capped) is not tuple:
-            raise TypeError("entries and capped must be exact tuples")
+        if (
+            type(self.entries) is not tuple
+            or type(self.capped) is not tuple
+            or type(self.unreadable) is not tuple
+        ):
+            raise TypeError("entries, capped, and unreadable must be exact tuples")
         for entry in cast(tuple[object, ...], self.entries):
             if type(entry) is not FileEntry:
                 raise TypeError(
@@ -382,6 +438,17 @@ class MemoryIndex:
             if cap.prefix in prefixes:
                 raise ValueError(f"duplicate capped prefix: {cap.prefix!r}")
             prefixes.add(cap.prefix)
+        unreadable: set[str] = set()
+        for member in cast(tuple[object, ...], self.unreadable):
+            if type(member) is not str:
+                raise TypeError(f"unreadable member must be a str, not {_type_name(type(member))}")
+            if not is_valid_path(member):
+                raise ValueError(f"invalid unreadable path: {member!r}")
+            if member in unreadable:
+                raise ValueError(f"duplicate unreadable path: {member!r}")
+            if member in paths:
+                raise ValueError(f"path in both entries and unreadable: {member!r}")
+            unreadable.add(member)
 
 
 @dataclass(frozen=True)
@@ -598,8 +665,11 @@ class MemoryStore:
 
     def _cached_entity_entries(
         self, cache: IndexCache, scope: str, entity_id: str
-    ) -> tuple[FileEntry, ...]:
-        """Every entry under `scope/entity_id`, from the cache or a full listing."""
+    ) -> tuple[tuple[FileEntry, ...], tuple[tuple[str, str | None], ...]]:
+        """Entries and `(path, key)` skips under `scope/entity_id`, cached or freshly listed.
+
+        The key is None for skips from a cached listing.
+        """
         prefix = build_prefix(scope, entity_id)
         token_key = self._token_key(cache, scope, entity_id)
         listing_key = self._listing_key(cache, scope, entity_id)
@@ -610,27 +680,36 @@ class MemoryStore:
             if raw is not None:
                 hit = _decode_listing(raw, token, prefix)
                 if hit is not None:
-                    return hit
+                    hit_entries, hit_unreadable = hit
+                    return hit_entries, tuple((path, None) for path in hit_unreadable)
         else:
             token = uuid.uuid4().hex
             self._cache_set(cache, scope, token_key, token)
 
         # The token is observed before listing, so a write invalidated after
         # this point leaves the stored listing with a stale tag.
-        entries = self._drain(prefix)
-        self._cache_set(cache, scope, listing_key, _encode_listing(token, entries))
-        return entries
+        entries, skips = self._drain(prefix)
+        self._cache_set(
+            cache,
+            scope,
+            listing_key,
+            _encode_listing(token, entries, [path for path, _ in skips]),
+        )
+        return entries, skips
 
-    def _drain(self, prefix: str) -> tuple[FileEntry, ...]:
+    def _drain(
+        self, prefix: str
+    ) -> tuple[tuple[FileEntry, ...], tuple[tuple[str, str | None], ...]]:
         collected: list[FileEntry] = []
+        skips: list[tuple[str, str | None]] = []
         cursor: ListCursor | None = None
         while True:
             # The base method, so a subclass override cannot alter the index.
-            page = MemoryStore.list_prefix(self, prefix, cursor)
-            collected.extend(page.entries)
-            cursor = page.next_cursor
+            page_entries, page_skips, cursor = MemoryStore._list_page(self, prefix, cursor)
+            collected.extend(page_entries)
+            skips.extend(page_skips)
             if cursor is None:
-                return tuple(collected)
+                return tuple(collected), tuple(skips)
 
     def read_file(self, path: str) -> MemoryFile:
         """Read the memory file at `path`.
@@ -952,9 +1031,24 @@ class MemoryStore:
         must be a value previously returned as `next_cursor` for this same
         `prefix`; otherwise raises ValueError. Entries are ordered
         ascending by path; objects whose key is not a well-formed memory
-        path are omitted. Never calls storage.get. Propagates
-        MetadataFormatError and BackendUnavailableError unchanged.
+        path are omitted. Never calls storage.get. Files whose metadata
+        cannot be read are omitted from `entries` and listed in
+        `unreadable`, each logged at WARNING. Propagates
+        BackendUnavailableError unchanged.
         """
+        entries, skips, next_cursor = self._list_page(prefix, cursor)
+        for path, key in skips:
+            _log_unreadable(path, key)
+        return ListPage(
+            entries=entries,
+            next_cursor=next_cursor,
+            unreadable=tuple(path for path, _ in skips),
+        )
+
+    def _list_page(
+        self, prefix: str, cursor: ListCursor | None
+    ) -> tuple[tuple[FileEntry, ...], tuple[tuple[str, str | None], ...], ListCursor | None]:
+        """Entries, `(path, metadata key)` skips, and next cursor for one page. Logs nothing."""
         if not is_valid_prefix(prefix):
             raise NotFoundError(prefix, NotFoundReason.INVALID_PATH)
 
@@ -963,13 +1057,21 @@ class MemoryStore:
         objs = self._storage.list_page(prefix, start_after, self._list_page_size + 1)
         page, more = objs[: self._list_page_size], len(objs) > self._list_page_size
 
-        entries = tuple(
-            FileEntry(obj.key, metadata_from_map(obj.metadata), obj.version)
-            for obj in page
-            if is_valid_path(obj.key)
-        )
+        entries: list[FileEntry] = []
+        skips: list[tuple[str, str | None]] = []
+        for obj in page:
+            if not is_valid_path(obj.key):
+                continue
+            try:
+                metadata = metadata_from_map(obj.metadata)
+                entry = FileEntry(obj.key, metadata, obj.version)
+                index_entry_bytes(entry)
+            except MetadataFormatError as exc:
+                skips.append((obj.key, exc.key))
+                continue
+            entries.append(entry)
         next_cursor = _encode_cursor(page[-1].key) if more else None
-        return ListPage(entries=entries, next_cursor=next_cursor)
+        return tuple(entries), tuple(skips), next_cursor
 
     def get_memory_index(self, scope_map: Mapping[str, str]) -> MemoryIndex:
         """Merged metadata across every scope in `scope_map`, ordered and byte-capped.
@@ -979,13 +1081,14 @@ class MemoryStore:
         tier by last-updated, most recent first, then by path. Entries are
         included in that order until the next one would exceed
         `index_max_bytes`; the rest are reported in `capped` by area prefix.
-        Every entry is sized first, so an unrenderable one raises even past
-        the cap.
+        Every entry is sized first; one that cannot be parsed or sized is
+        reported in `unreadable`, outside the byte budget and in full, and
+        logged at WARNING.
 
         Raises TypeError if `scope_map` is not a Mapping of str to str, and
         ValueError for an invalid scope or entity_id or a duplicate scope,
-        all without calling storage. Propagates MetadataFormatError and
-        BackendUnavailableError unchanged.
+        all without calling storage. Propagates BackendUnavailableError
+        unchanged.
         """
         if not issubclass(type(cast(object, scope_map)), Mapping):
             raise TypeError(
@@ -1016,12 +1119,15 @@ class MemoryStore:
             return MemoryIndex()
 
         collected: list[FileEntry] = []
+        skipped: dict[str, str | None] = {}
         cache = self._index_cache
         for scope, entity_id in pairs:
             if cache is None:
-                collected.extend(self._drain(build_prefix(scope, entity_id)))
+                found, skips = self._drain(build_prefix(scope, entity_id))
             else:
-                collected.extend(self._cached_entity_entries(cache, scope, entity_id))
+                found, skips = self._cached_entity_entries(cache, scope, entity_id)
+            collected.extend(found)
+            skipped.update(skips)
 
         priority_index = {s: i for i, s in enumerate(self._scope_priority)}
         unlisted = len(self._scope_priority)
@@ -1033,9 +1139,16 @@ class MemoryStore:
                 return (0, 0, -micros, entry.path)
             return (1, priority_index.get(parts.scope, unlisted), -micros, entry.path)
 
-        ordered = sorted(collected, key=sort_key)
-        # Size every entry up front so an unrenderable one raises regardless of the cap.
-        sized = [(entry, index_entry_bytes(entry)) for entry in ordered]
+        ordered: list[FileEntry] = []
+        sized: list[tuple[FileEntry, int]] = []
+        # Size every entry up front so an unsizable one is reported regardless of the cap.
+        for entry in sorted(collected, key=sort_key):
+            try:
+                sized.append((entry, index_entry_bytes(entry)))
+            except MetadataFormatError as exc:
+                skipped[entry.path] = exc.key
+                continue
+            ordered.append(entry)
 
         included: list[FileEntry] = []
         total = 0
@@ -1051,7 +1164,11 @@ class MemoryStore:
             area_prefix = build_prefix(parts.scope, parts.entity_id, parts.area)
             counts[area_prefix] = counts.get(area_prefix, 0) + 1
         capped = tuple(CappedPrefix(p, n) for p, n in sorted(counts.items()))
-        return MemoryIndex(entries=tuple(included), capped=capped)
+        unreadable = tuple(sorted(skipped))
+        result = MemoryIndex(entries=tuple(included), capped=capped, unreadable=unreadable)
+        for path in unreadable:
+            _log_unreadable(path, skipped[path])
+        return result
 
     def purge(self, scope: str, entity_id: str, *, max_passes: int = PURGE_MAX_PASSES) -> int:
         """Delete every object under `scope/entity_id/`, including system/.

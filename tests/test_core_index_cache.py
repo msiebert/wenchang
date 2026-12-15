@@ -21,7 +21,7 @@ from wenchang.errors import (
     TransientReason,
     VersionConflictError,
 )
-from wenchang.file_format import FileMetadata, MetadataFormatError, metadata_to_map
+from wenchang.file_format import FileMetadata, metadata_to_map
 from wenchang.index_cache import DEFAULT_KEY_PREFIX, IndexCache, InMemoryIndexCache
 from wenchang.storage import ListedObject, PreconditionFailedError, Storage, StoredObject
 from wenchang.storage.memory import InMemoryStorage
@@ -1437,8 +1437,9 @@ def test_well_formed_crafted_listing_is_a_hit() -> None:
 
 
 def test_corrupt_metadata_raises_and_stores_nothing() -> None:
-    """Corrupt stored metadata raises MetadataFormatError on every call and
-    nothing is stored under the listing key (AIE-1293, US7.5).
+    """Corrupt stored metadata is reported in `unreadable` on every call and
+    the cached listing carries it (AIE-1293, US7.5; updated by AIE-1643,
+    US5.1).
     """
     env = _env()
     _seed(env.storage.inner, B_PATH)
@@ -1447,11 +1448,14 @@ def test_corrupt_metadata_raises_and_stores_nothing() -> None:
     env.storage.inner.put(A_PATH, b"body", bad)
 
     for _ in range(2):
-        with pytest.raises(MetadataFormatError):
-            env.store.get_memory_index(MAP2)
+        index = env.store.get_memory_index(MAP2)
+        assert index.unreadable == (A_PATH,)
+        assert _paths(index) == [B_PATH]
 
-    assert env.wrapper.raw(USER_LISTING) is None
-    assert all(key != USER_LISTING for key, _, _ in env.wrapper.sets)
+    listing = env.wrapper.raw(USER_LISTING)
+    assert listing is not None
+    assert json.loads(listing)["unreadable"] == [A_PATH]
+    assert any(key == USER_LISTING for key, _, _ in env.wrapper.sets)
 
 
 def test_base_exception_from_get_propagates() -> None:
@@ -1515,3 +1519,199 @@ def test_empty_scope_map_makes_no_cache_call() -> None:
     assert env.store.get_memory_index({}) == MemoryIndex()
     assert env.wrapper.gets == []
     assert env.wrapper.sets == []
+
+
+# --- AIE-1643: the cached listing carries unreadable paths --------------------
+
+BAD_PATH = "user/u1/notes/bad.md"
+OVERFLOW_PATH = "user/u1/notes/overflow.md"
+
+
+def _seed_corrupt(storage: Storage, path: str = BAD_PATH) -> None:
+    bad = metadata_to_map(_metadata())
+    del bad["description"]
+    storage.put(path, b"body", bad)
+
+
+def _user_listing_env() -> _Env:
+    env = _standard_env()
+    _seed_corrupt(env.storage.inner)
+    return env
+
+
+def _warm_token(env: _Env) -> str:
+    env.store.get_memory_index(MAP2)
+    token = env.wrapper.raw(USER_TOKEN)
+    assert token is not None
+    return token
+
+
+def _encode_listing_with(
+    token: str, entries: Sequence[Mapping[str, object]], **extra: object
+) -> str:
+    return json.dumps({"token": token, "entries": list(entries), **extra}, separators=(",", ":"))
+
+
+def test_unreadable_is_cached_and_second_call_hits() -> None:
+    """Two calls return the same unreadable, the second without listing
+    storage, and the first stores a listing (AIE-1643, US5.1).
+    """
+    env = _user_listing_env()
+
+    first = env.store.get_memory_index(MAP2)
+    assert env.wrapper.raw(USER_LISTING) is not None
+    env.storage.list_calls.clear()
+    second = env.store.get_memory_index(MAP2)
+
+    assert first.unreadable == (BAD_PATH,)
+    assert second.unreadable == (BAD_PATH,)
+    assert env.storage.list_calls == []
+    assert second == first
+
+
+def test_listing_json_has_unreadable_array_and_v1_keys() -> None:
+    """The stored listing has a top-level "unreadable" array beside "entries"
+    and the token and listing keys keep version v1 (AIE-1643, US5.2).
+    """
+    env = _user_listing_env()
+
+    env.store.get_memory_index(MAP2)
+
+    assert f"{DEFAULT_KEY_PREFIX}v1:token:user/u1" == USER_TOKEN
+    assert f"{DEFAULT_KEY_PREFIX}v1:listing:user/u1" == USER_LISTING
+    listing = env.wrapper.raw(USER_LISTING)
+    assert listing is not None
+    decoded = json.loads(listing)
+    assert decoded["unreadable"] == [BAD_PATH]
+    assert [e["path"] for e in decoded["entries"]] == [A_PATH, B_PATH]
+    assert {key for key, _, _ in env.wrapper.sets} <= {
+        USER_TOKEN,
+        USER_LISTING,
+        _token_key("project", "p1"),
+        _listing_key("project", "p1"),
+    }
+
+
+def test_listing_without_unreadable_key_is_a_hit_with_empty_unreadable() -> None:
+    """A v1 listing with a valid token and no "unreadable" key is a hit with
+    unreadable == () (AIE-1643, US5.3).
+    """
+    env = _standard_env()
+    token = _warm_token(env)
+    env.cache.set(USER_LISTING, _encode_listing(token, _user_entry_dicts(env)), None)
+
+    env.storage.list_calls.clear()
+    index = env.store.get_memory_index(MAP2)
+
+    assert env.storage.list_calls == []
+    assert index.unreadable == ()
+    assert index == env.uncached()
+
+
+def test_listing_with_empty_unreadable_array_is_a_hit() -> None:
+    """A listing with "unreadable": [] is a hit with unreadable == ()
+    (AIE-1643, US5.4).
+    """
+    env = _standard_env()
+    token = _warm_token(env)
+    env.cache.set(
+        USER_LISTING, _encode_listing_with(token, _user_entry_dicts(env), unreadable=[]), None
+    )
+
+    env.storage.list_calls.clear()
+    index = env.store.get_memory_index(MAP2)
+
+    assert env.storage.list_calls == []
+    assert index.unreadable == ()
+
+
+_BAD_UNREADABLE: dict[str, object] = {
+    "not_a_list": "user/u1/notes/x.md",
+    "object": {"a": 1},
+    "null": None,
+    "member_int": [5],
+    "member_null": [None],
+    "invalid_path": ["user/u1/notes/x.txt"],
+    "not_a_path": ["nope"],
+    "foreign_entity": ["user/u2/notes/x.md"],
+    "foreign_scope": ["project/p1/notes/x.md"],
+    "prefix_lookalike": ["user/u10/notes/x.md"],
+    "duplicate": [BAD_PATH, BAD_PATH],
+    "also_an_entry": [A_PATH],
+}
+
+
+@pytest.mark.parametrize("bad", list(_BAD_UNREADABLE.values()), ids=list(_BAD_UNREADABLE))
+def test_malformed_unreadable_array_is_a_miss(bad: object) -> None:
+    """A listing whose "unreadable" is malformed is a miss: storage is listed
+    again and the result is correct (AIE-1643, US5.5).
+    """
+    env = _user_listing_env()
+    token = _warm_token(env)
+    entries = _user_entry_dicts(env)
+    env.cache.set(USER_LISTING, _encode_listing_with(token, entries, unreadable=bad), None)
+
+    env.storage.list_calls.clear()
+    index = env.store.get_memory_index(MAP2)
+
+    assert env.storage.count(USER_PREFIX) >= 1
+    assert index == env.uncached()
+    assert index.unreadable == (BAD_PATH,)
+
+
+def test_cached_entry_that_fails_sizing_moves_to_unreadable() -> None:
+    """A hand-written cached entry whose last_updated overflows on UTC render
+    is reported in unreadable on a hit, not in entries, and nothing raises
+    (AIE-1643, US5.6).
+    """
+    env = _standard_env()
+    token = _warm_token(env)
+    entries = _user_entry_dicts(env)
+    overflow = {**entries[0], "path": OVERFLOW_PATH, "last_updated": "0001-01-01T00:00:00+05:00"}
+    env.cache.set(USER_LISTING, _encode_listing(token, [*entries, overflow]), None)
+
+    env.storage.list_calls.clear()
+    index = env.store.get_memory_index(MAP2)
+
+    assert env.storage.list_calls == []
+    assert index.unreadable == (OVERFLOW_PATH,)
+    assert OVERFLOW_PATH not in _paths(index)
+    assert all(c.prefix != OVERFLOW_PATH for c in index.capped)
+    assert set(_paths(index)) == {A_PATH, B_PATH, C_PATH}
+
+
+def test_repair_by_delete_and_create_is_visible_in_next_index() -> None:
+    """delete_file then write_file(expected_version=None) through MemoryStore
+    moves the file from unreadable to entries (AIE-1643, US5.7).
+    """
+    env = _user_listing_env()
+    assert env.store.get_memory_index(MAP2).unreadable == (BAD_PATH,)
+
+    env.store.delete_file(BAD_PATH, _version(env.storage.inner, BAD_PATH))
+    env.store.write_file(BAD_PATH, BODY, _metadata("fixed"), None, source="t")
+    index = env.store.get_memory_index(MAP2)
+
+    assert index.unreadable == ()
+    assert BAD_PATH in _paths(index)
+
+
+def test_out_of_band_repair_is_stale_until_invalidate_index() -> None:
+    """A Storage.put repair is not seen while the cache is warm, and is seen
+    after invalidate_index(scope, entity_id) (AIE-1643, US5.8).
+    """
+    env = _user_listing_env()
+    assert env.store.get_memory_index(MAP2).unreadable == (BAD_PATH,)
+
+    _seed(env.storage.inner, BAD_PATH)
+    env.storage.list_calls.clear()
+    stale = env.store.get_memory_index(MAP2)
+
+    assert env.storage.list_calls == []
+    assert stale.unreadable == (BAD_PATH,)
+    assert BAD_PATH not in _paths(stale)
+
+    env.store.invalidate_index("user", "u1")
+    fresh = env.store.get_memory_index(MAP2)
+
+    assert fresh.unreadable == ()
+    assert BAD_PATH in _paths(fresh)

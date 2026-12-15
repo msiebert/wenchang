@@ -1,34 +1,52 @@
 """GCS-backed implementation of the Storage protocol.
 
-The only module under `src/wenchang` that imports `google.cloud`,
-`google.api_core`, or `requests`; every other module reaches storage only
-through the `Storage` protocol.
+The only module under `src/wenchang` that imports `google.*`, `requests`,
+or `urllib3`; every other module reaches storage only through the `Storage`
+protocol.
 """
 
+import http.client
 import re
 from collections.abc import Mapping, Sequence
 
 import requests.exceptions
+import urllib3.exceptions
 from google.api_core.exceptions import (
-    BadGateway,
-    DeadlineExceeded,
-    GatewayTimeout,
     GoogleAPICallError,
-    InternalServerError,
     NotFound,
     PreconditionFailed,
     RetryError,
-    ServiceUnavailable,
-    TooManyRequests,
 )
+from google.auth.exceptions import TransportError
 from google.cloud.storage import Bucket  # pyright: ignore[reportMissingTypeStubs]
+from google.resumable_media import InvalidResponse
 
 from wenchang.errors import BackendUnavailableError, TransientReason
 from wenchang.storage import ListedObject, PreconditionFailedError, StoredObject
 from wenchang.version_token import VersionToken
 
 _GET_RETRY_ATTEMPTS = 3
-_HTTP_REQUEST_TIMEOUT = 408  # api_core has no dedicated class
+
+# These lists mirror google-cloud-storage's retry._RETRYABLE_TYPES,
+# _RETRYABLE_STATUS_CODES and _should_retry; tests guard against drift.
+_TIMEOUT_STATUS_CODES = frozenset({408, 504})
+_UNAVAILABLE_STATUS_CODES = frozenset({429, 500, 502, 503})
+_TIMEOUT_TYPES = (
+    RetryError,
+    requests.exceptions.Timeout,
+    urllib3.exceptions.TimeoutError,
+)
+_UNAVAILABLE_TYPES = (
+    ConnectionError,
+    requests.exceptions.ConnectionError,
+    requests.exceptions.ChunkedEncodingError,
+    http.client.BadStatusLine,
+    http.client.IncompleteRead,
+    http.client.ResponseNotReady,
+    urllib3.exceptions.PoolError,
+    urllib3.exceptions.ProtocolError,
+    urllib3.exceptions.SSLError,
+)
 _CONTENT_TYPE = "text/markdown; charset=utf-8"
 _GENERATION_TOKEN_RE = re.compile(r"[1-9][0-9]*")
 
@@ -36,25 +54,47 @@ _GENERATION_TOKEN_RE = re.compile(r"[1-9][0-9]*")
 def _map_backend_error(exc: Exception) -> BackendUnavailableError | None:
     """Map a client-call exception to BackendUnavailableError, or None if unmapped.
 
-    Timeout classes are checked before connection classes because
-    `requests.exceptions.ConnectTimeout` subclasses both `Timeout` and
-    `ConnectionError`.
+    A `TransportError` is classified by its innermost wrapped exception; the
+    detail is the outer exception's message.
     """
-    if isinstance(
-        exc, (DeadlineExceeded, GatewayTimeout, RetryError, requests.exceptions.Timeout)
-    ) or (isinstance(exc, GoogleAPICallError) and exc.code == _HTTP_REQUEST_TIMEOUT):
-        return BackendUnavailableError(TransientReason.TIMEOUT, str(exc))
-    if isinstance(
-        exc,
-        (
-            ServiceUnavailable,
-            InternalServerError,
-            BadGateway,
-            TooManyRequests,
-            requests.exceptions.ConnectionError,
-        ),
-    ):
-        return BackendUnavailableError(TransientReason.UNAVAILABLE, str(exc))
+    inner: BaseException = exc
+    seen: set[int] = {id(inner)}
+    while isinstance(inner, TransportError):
+        if not inner.args or not isinstance(inner.args[0], Exception):  # pyright: ignore[reportUnknownMemberType]
+            return None
+        nxt: Exception = inner.args[0]  # pyright: ignore[reportUnknownVariableType]
+        if id(nxt) in seen:
+            return None
+        seen.add(id(nxt))
+        inner = nxt
+    reason = _classify(inner)
+    if reason is None:
+        return None
+    return BackendUnavailableError(reason, str(exc))
+
+
+def _status_reason(code: object) -> TransientReason | None:
+    if not isinstance(code, int):
+        return None
+    if code in _TIMEOUT_STATUS_CODES:
+        return TransientReason.TIMEOUT
+    if code in _UNAVAILABLE_STATUS_CODES:
+        return TransientReason.UNAVAILABLE
+    return None
+
+
+def _classify(exc: BaseException) -> TransientReason | None:
+    if isinstance(exc, GoogleAPICallError):
+        return _status_reason(exc.code)
+    if isinstance(exc, InvalidResponse):
+        response = getattr(exc, "response", None)  # pyright: ignore[reportUnknownArgumentType]
+        return _status_reason(getattr(response, "status_code", None))  # pyright: ignore[reportUnknownArgumentType]
+    # Timeouts first: ConnectTimeout is also a ConnectionError and
+    # ReadTimeoutError is also a PoolError.
+    if isinstance(exc, _TIMEOUT_TYPES):
+        return TransientReason.TIMEOUT
+    if isinstance(exc, _UNAVAILABLE_TYPES):
+        return TransientReason.UNAVAILABLE
     return None
 
 
