@@ -66,6 +66,10 @@ the policy in [docs/releasing.md](docs/releasing.md).
 
 ### Fixed
 
+- `google-auth>=2.26.1`, `google-resumable-media>=2.7.2`, and
+  `urllib3>=1.26` are now declared runtime dependencies, since `GcsStorage`
+  imports them directly. The floors match what google-cloud-storage 3.14.1 and
+  `requests` already require, so resolved environments do not change.
 - `GcsStorage` now maps every error google-cloud-storage itself retries to
   `BackendUnavailableError`, so the agent sees a `transient` error instead of
   an `internal` one. That adds dropped or reset connections, truncated

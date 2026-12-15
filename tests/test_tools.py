@@ -2365,9 +2365,14 @@ def test_lower_layers_do_not_import_tools(module: str) -> None:
 
 
 def test_runtime_dependencies_are_unchanged() -> None:
-    """pyproject.toml's runtime dependencies are exactly google-cloud-storage
-    (AIE-1044, US6.3; AIE-1330).
+    """pyproject.toml's runtime dependencies are exactly google-cloud-storage and
+    the libraries gcs.py imports directly (AIE-1044, US6.3; AIE-1330; AIE-1328).
     """
     pyproject = tomllib.loads((REPO_ROOT / "pyproject.toml").read_text())
 
-    assert pyproject["project"]["dependencies"] == ["google-cloud-storage>=3.14.1"]
+    assert pyproject["project"]["dependencies"] == [
+        "google-auth>=2.26.1",
+        "google-cloud-storage>=3.14.1",
+        "google-resumable-media>=2.7.2",
+        "urllib3>=1.26",
+    ]
