@@ -144,6 +144,10 @@ def _parse_string_list(values: Mapping[str, str], key: str) -> list[str]:
         decoded: object = json.loads(raw)
     except json.JSONDecodeError as error:
         raise MetadataFormatError(key, f"not valid JSON: {error}") from error
+    except RecursionError as error:
+        raise MetadataFormatError(key, "nested too deeply") from error
+    except ValueError as error:
+        raise MetadataFormatError(key, "not a valid JSON value") from error
     if not isinstance(decoded, list):
         raise MetadataFormatError(key, "must be a JSON array")
     items: list[str] = []
