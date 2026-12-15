@@ -278,41 +278,36 @@
 <ul>
 <li><strong><code>get</code> retries a generation race.</strong> It reads the object's metadata, then downloads the body only if the generation is unchanged. If the object was replaced or deleted in between, it starts over, up to 3 attempts, then raises <code>BackendUnavailableError</code>.</li>
 <li><strong>Timeout.</strong> Each GCS request uses google-cloud-storage's default timeout, 60 seconds.</li>
-<li><strong>Retries.</strong> google-cloud-storage retries 408, 429, 500, 502, 503, and 504 responses and connection, protocol, and transport errors (dropped or reset connections, truncated responses, TLS and timeout failures), backing off from 1 second, doubling up to 60 seconds between tries, for at most 120 seconds. Which calls it retries depends on its major version. wenchang requires <code>google-cloud-storage&gt;=2.18</code>, and its lockfile installs 3.14.1.</li>
+<li><strong>Retries.</strong> google-cloud-storage retries 408, 429, 500, 502, 503, and 504 responses and connection, protocol, and transport errors (dropped or reset connections, truncated responses, TLS and timeout failures), backing off from 1 second, doubling up to 60 seconds between tries, for at most 120 seconds. wenchang requires <code>google-cloud-storage&gt;=3.14.1</code>, under which every storage call below is retried.</li>
 </ul>
 <div class="table-wrap"><table>
 <thead>
 <tr>
 <th>Storage call</th>
 <th>GCS request</th>
-<th>google-cloud-storage 3.x</th>
-<th>2.x</th>
+<th>Retried</th>
 </tr>
 </thead>
 <tbody>
 <tr>
 <td><code>get</code>, <code>list_page</code></td>
 <td>get metadata, download, list</td>
-<td>retried</td>
-<td>retried</td>
+<td>yes</td>
 </tr>
 <tr>
 <td><code>put_if_version</code></td>
 <td>upload with <code>if_generation_match</code></td>
-<td>retried</td>
-<td>retried</td>
+<td>yes</td>
 </tr>
 <tr>
 <td><code>delete_if_version</code></td>
 <td>delete with <code>if_generation_match</code></td>
-<td>retried</td>
-<td>retried</td>
+<td>yes</td>
 </tr>
 <tr>
 <td><code>put</code></td>
 <td>upload with no precondition</td>
-<td>retried</td>
-<td>not retried</td>
+<td>yes</td>
 </tr>
 </tbody>
 </table></div>
@@ -320,7 +315,7 @@
 <p>How a failure reaches the agent:</p>
 <ul>
 <li><strong>A retried call that keeps failing</strong> raises google-cloud-storage's <code>google.api_core.exceptions.RetryError</code> once the 120-second budget runs out. <code>GcsStorage</code> maps it to <code>BackendUnavailableError</code>, reason <code>timeout</code>, so the agent sees a <code>transient</code> error and is told to retry later.</li>
-<li><strong>Any error google-cloud-storage would retry, on a call that is not retried</strong> (an unconditional <code>put</code> under google-cloud-storage 2.x) is mapped to <code>BackendUnavailableError</code>, reason <code>timeout</code> or <code>unavailable</code>, which the agent sees as <code>transient</code>. Timeouts (408, 504, timeout errors) are <code>timeout</code>; the rest are <code>unavailable</code>. So is a <code>get</code> that loses the generation race 3 times.</li>
+<li><strong>Any error google-cloud-storage would retry that reaches <code>GcsStorage</code> without being wrapped in <code>RetryError</code></strong> is mapped to <code>BackendUnavailableError</code>, reason <code>timeout</code> or <code>unavailable</code>, which the agent sees as <code>transient</code>. Timeouts (408, 504, timeout errors) are <code>timeout</code>; the rest are <code>unavailable</code>. So is a <code>get</code> that loses the generation race 3 times.</li>
 <li><strong>A failed generation precondition</strong> is not an error here: it becomes the store's <code>VersionConflictError</code>, or is skipped by purge.</li>
 <li><strong>Anything else</strong>, such as a 403 from missing permissions, propagates unchanged and is an <code>internal</code> error.</li>
 </ul>

@@ -1518,7 +1518,7 @@ dev = [
 
 [package.metadata]
 requires-dist = [
-    { name = "google-cloud-storage", specifier = ">=2.18" },
+    { name = "google-cloud-storage", specifier = ">=3.14.1" },
     { name = "mcp", marker = "extra == 'mcp'", specifier = ">=2.2,<3" },
     { name = "pytest", marker = "extra == 'testing'", specifier = ">=8.3" },
 ]

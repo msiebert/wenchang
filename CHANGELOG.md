@@ -8,6 +8,12 @@ the policy in [docs/releasing.md](docs/releasing.md).
 
 ### Changed
 
+- **Breaking:** wenchang now requires `google-cloud-storage>=3.14.1` (was
+  `>=2.18`). 3.14.1 is the version on which one shared `storage.Client` was
+  verified safe across threads; environments pinned to an older
+  google-cloud-storage, including any 2.x, must upgrade it. Python 3.11 is
+  still supported. For environments moving from 2.x, an unconditional `put` is
+  now retried by the library's defaults, like every other `GcsStorage` call.
 - The storage docs explain the one-time `storage.buckets.get` 403 under
   `roles/storage.objectUser` and how to silence it.
 

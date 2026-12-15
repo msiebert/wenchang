@@ -210,21 +210,21 @@ wenchang has no timeout or retry setting of its own. `GcsStorage` calls google-c
 
 - **`get` retries a generation race.** It reads the object's metadata, then downloads the body only if the generation is unchanged. If the object was replaced or deleted in between, it starts over, up to 3 attempts, then raises `BackendUnavailableError`.
 - **Timeout.** Each GCS request uses google-cloud-storage's default timeout, 60 seconds.
-- **Retries.** google-cloud-storage retries 408, 429, 500, 502, 503, and 504 responses and connection, protocol, and transport errors (dropped or reset connections, truncated responses, TLS and timeout failures), backing off from 1 second, doubling up to 60 seconds between tries, for at most 120 seconds. Which calls it retries depends on its major version. wenchang requires `google-cloud-storage>=2.18`, and its lockfile installs 3.14.1.
+- **Retries.** google-cloud-storage retries 408, 429, 500, 502, 503, and 504 responses and connection, protocol, and transport errors (dropped or reset connections, truncated responses, TLS and timeout failures), backing off from 1 second, doubling up to 60 seconds between tries, for at most 120 seconds. wenchang requires `google-cloud-storage>=3.14.1`, under which every storage call below is retried.
 
-| Storage call | GCS request | google-cloud-storage 3.x | 2.x |
-| --- | --- | --- | --- |
-| `get`, `list_page` | get metadata, download, list | retried | retried |
-| `put_if_version` | upload with `if_generation_match` | retried | retried |
-| `delete_if_version` | delete with `if_generation_match` | retried | retried |
-| `put` | upload with no precondition | retried | not retried |
+| Storage call | GCS request | Retried |
+| --- | --- | --- |
+| `get`, `list_page` | get metadata, download, list | yes |
+| `put_if_version` | upload with `if_generation_match` | yes |
+| `delete_if_version` | delete with `if_generation_match` | yes |
+| `put` | upload with no precondition | yes |
 
 `MemoryStore` writes only through `put_if_version` and `delete_if_version`, so a retried write is guarded by its generation. `put` is what a [restore](#export) calls.
 
 How a failure reaches the agent:
 
 - **A retried call that keeps failing** raises google-cloud-storage's `google.api_core.exceptions.RetryError` once the 120-second budget runs out. `GcsStorage` maps it to `BackendUnavailableError`, reason `timeout`, so the agent sees a `transient` error and is told to retry later.
-- **Any error google-cloud-storage would retry, on a call that is not retried** (an unconditional `put` under google-cloud-storage 2.x) is mapped to `BackendUnavailableError`, reason `timeout` or `unavailable`, which the agent sees as `transient`. Timeouts (408, 504, timeout errors) are `timeout`; the rest are `unavailable`. So is a `get` that loses the generation race 3 times.
+- **Any error google-cloud-storage would retry that reaches `GcsStorage` without being wrapped in `RetryError`** is mapped to `BackendUnavailableError`, reason `timeout` or `unavailable`, which the agent sees as `transient`. Timeouts (408, 504, timeout errors) are `timeout`; the rest are `unavailable`. So is a `get` that loses the generation race 3 times.
 - **A failed generation precondition** is not an error here: it becomes the store's `VersionConflictError`, or is skipped by purge.
 - **Anything else**, such as a 403 from missing permissions, propagates unchanged and is an `internal` error.
 

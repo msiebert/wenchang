@@ -7,7 +7,7 @@
 | Version | 0.3.0 |
 | License | MIT |
 | Python | Python 3.11 or newer |
-| Dependencies | `google-cloud-storage>=2.18` |
+| Dependencies | `google-cloud-storage>=3.14.1` |
 | `mcp` extra | `mcp>=2.2,<3`, for `wenchang.mcp`. Targets `mcp.server.mcpserver.MCPServer` only; FastMCP and mcp 1.x servers do not work. |
 | `testing` extra | `pytest>=8.3`, for the conformance suites in `wenchang.testing`. |
 

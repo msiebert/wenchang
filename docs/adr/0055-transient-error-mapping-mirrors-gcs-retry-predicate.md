@@ -107,3 +107,7 @@ Alternatives rejected:
   `google.*`, `requests` or `urllib3`.
 - Because api_core errors now map by code, a bare
   `GoogleAPICallError` with a retryable code is transient regardless of class.
+
+**Note (2026-12-15, AIE-1330).** wenchang requires
+`google-cloud-storage>=3.14.1`, so the 2.x cases above no longer apply. The
+base-class `InvalidResponse` import still covers 3.x.
