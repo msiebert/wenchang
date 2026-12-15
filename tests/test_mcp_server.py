@@ -38,6 +38,7 @@ from wenchang.prompts import PromptSlots, build_memory_prompt
 from wenchang.prompts.tool_guidance import PREAMBLE_TOOLS, tool_preambles
 from wenchang.scope import ScopePolicy
 from wenchang.storage.memory import InMemoryStorage
+from wenchang.tool_names import prefixed_tool_names
 from wenchang.tools import (
     TOOL_NAMES,
     MemoryTools,
@@ -230,11 +231,13 @@ def test_prefix_applies_to_every_tool_name() -> None:
 def test_descriptions_equal_tool_descriptions(product: str | None, prefix: str | None) -> None:
     """Each listed description equals mcp_tool_descriptions(slots, product)[name],
     and the tools without a preamble still equal tool_descriptions(product)[name]
-    (AIE-1060, US3.4; AIE-1382, AC1).
+    (AIE-1060, US3.4; AIE-1382, AC1; AIE-1644, AC6.4: with a prefix the text names the
+    prefixed tools).
     """
     listed = _tools(_server(product=product, tool_prefix=prefix))
-    expected = wmcp.mcp_tool_descriptions(REFERENCE_SLOTS, product)
-    plain = tool_descriptions(product)
+    names = None if prefix is None else prefixed_tool_names(prefix)
+    expected = wmcp.mcp_tool_descriptions(REFERENCE_SLOTS, product, tool_names=names)
+    plain = tool_descriptions(product, tool_names=names)
 
     for name in TOOL_NAMES:
         registered = name if prefix is None else f"{prefix}_{name}"
@@ -1791,7 +1794,9 @@ def test_prefixed_index_call_appends_the_prompt_block() -> None:
 
     result = _with_client(_server(tool_prefix="mixpanel"), body)
 
-    assert _index_blocks(result)[1] == memory_instructions(REFERENCE_SLOTS)
+    assert _index_blocks(result)[1] == memory_instructions(
+        REFERENCE_SLOTS, tool_names=prefixed_tool_names("mixpanel")
+    )
 
 
 def test_failed_index_call_has_one_block() -> None:

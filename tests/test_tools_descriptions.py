@@ -517,17 +517,22 @@ BAD_PRODUCTS: list[object] = [
 
 
 def test_tool_descriptions_is_exported_with_signature() -> None:
-    """tool_descriptions is public with signature (product: str | None = None)
-    -> Mapping[str, str] (AIE-1060, US1.1).
+    """tool_descriptions is public with signature (product: str | None = None, *,
+    tool_names: Mapping[str, str] | None = None) -> Mapping[str, str]
+    (AIE-1060, US1.1; AIE-1644, AC4.6).
     """
     assert "tool_descriptions" in tools_module.__all__
     sig = inspect.signature(tool_descriptions)
-    assert list(sig.parameters) == ["product"]
+    assert list(sig.parameters) == ["product", "tool_names"]
     param = sig.parameters["product"]
     assert param.default is None
     assert param.kind is inspect.Parameter.POSITIONAL_OR_KEYWORD
+    names_param = sig.parameters["tool_names"]
+    assert names_param.default is None
+    assert names_param.kind is inspect.Parameter.KEYWORD_ONLY
     hints = typing.get_type_hints(tool_descriptions)
     assert hints["product"] == str | None
+    assert hints["tool_names"] == Mapping[str, str] | None
     assert hints["return"] == Mapping[str, str]
 
 
