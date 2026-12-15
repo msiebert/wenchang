@@ -36,7 +36,10 @@ adapter that serves the tools and prompt from an MCP server; it is installed
 with the optional `wenchang[mcp]` extra, and nothing else imports it. A
 fifteenth, `observer`, is the dependency-free tool-call observer that
 `tools` and `mcp` share. A sixteenth, `schemas`, exports each tool's JSON
-Schemas for adopters building their own tool definitions. Every module in
+Schemas for adopters building their own tool definitions. A seventeenth,
+`tool_names`, is the dependency-free tool-name mapping that `errors`,
+`tools`, `prompts`, `schemas`, and `mcp` share, so an adopter can register
+the tools under names of its choosing. Every module in
 the map below is implemented; the remote half of `transport` is the one
 planned piece.
 
@@ -66,6 +69,13 @@ planned piece.
   an empty detail gives the guidance alone. The optional caller detail of
   `ResolverFailureError` and `BackendUnavailableError` is ended the same way
   before their fixed text. `.detail` stays unterminated.
+  `render_message(*, tool_names=None)` is `message` with the library's fixed
+  text naming tools by their mapped names (see **tool_names**): the class
+  guidance (so `TransientError` and subclasses too) and
+  `FileQuotaExceededError`'s advice sentence, which stores its location
+  prefix and advice separately and overrides `_render_detail`. `detail`
+  carries locations and argument values and is never rendered. With `None`
+  it equals `message`. `errors` imports `tool_names` for this.
   `RestrictedScopeError(path, scope, reason, required_roles: frozenset[str]
   | None = None)` exposes all four as attributes. `required_roles` is the
   set of roles permitted to write the scope. It is checked in this order: a
@@ -87,6 +97,37 @@ planned piece.
   [Cross-cutting: error taxonomy](#cross-cutting-error-taxonomy),
   [ADR 0005](docs/adr/0005-error-taxonomy-as-exceptions.md), and
   [ADR 0017](docs/adr/0017-write-restriction-enforcement.md).
+- **tool_names** — adopter-chosen tool names (`wenchang.tool_names`); it
+  imports nothing from `wenchang`. Exports `TOOL_NAMES` (the seven default
+  names in order; `tools.TOOL_NAMES` is the same object), `TOOL_NAME_RULE`
+  and `TOOL_PREFIX_RULE` (the validation texts), `resolve_tool_names`,
+  `prefixed_tool_names`, and `render_tool_names`. The library's
+  model-facing text names each tool by its default name; a mapping keyed by
+  default name renders it with the registered names. The default text is
+  the template: there are no `{placeholder}` strings.
+  `resolve_tool_names(tool_names)` returns a read-only mapping of every
+  tool in `TOOL_NAMES` order, defaults filling unmapped tools; `None` gives
+  the defaults. Checks run in this order: a non-`Mapping` (real type, not
+  `__class__`) raises `TypeError`; every key then every value is read once
+  and a non-`str` raises `TypeError`, before any `ValueError`; then per
+  item an unknown tool, a repeated key, or a name not matching 1-64 of
+  `[A-Za-z0-9_-]` with a letter or digit at both ends raises `ValueError`;
+  last, a name given to two tools raises `ValueError`. It returns an
+  instance of its private `_ResolvedToolNames` unchanged (a trusted,
+  already-validated mapping). `prefixed_tool_names(tool_prefix)` checks the
+  prefix against `TOOL_PREFIX_RULE` (a non-`str` raises `TypeError`) and
+  builds `{prefix}_{name}` as a trusted mapping without re-checking the
+  composed names, so a 64-character prefix still works.
+  `render_tool_names(text, tool_names=None)` resolves its mapping, then
+  does one `re.sub` over `text` whose pattern is the seven default names as
+  whole identifiers, with `[A-Za-z0-9_-]` lookarounds on both sides, so
+  `write_file` inside `memory_write_file` or `write_file-v2` is untouched.
+  One pass over the default text means a mapped name is never rewritten
+  again, so a swap mapping works. With `None` it returns `text` unchanged;
+  a non-`str` `text` raises `TypeError`. Renderers apply it to
+  library-owned fragments only, never to assembled output: slot text,
+  `product`, and error detail pass through untouched. See
+  [ADR 0053](docs/adr/0053-tool-name-mapping.md).
 - **version_token** — `VersionToken`, an opaque `NewType` over `str` used
   wherever a caller needs to prove which version of a file it read.
 - **file_format** — parsing and serializing a memory file's body and
@@ -1026,7 +1067,10 @@ planned piece.
   request_id, duration_s)` builds the record with read-only deep copies of
   `arguments` and `result` and calls `on_call`; any `Exception` from either
   step is logged at `ERROR` on `logger`, naming the tool, and swallowed. See
-  [ADR 0043](docs/adr/0043-shared-tool-call-observer.md).
+  [ADR 0043](docs/adr/0043-shared-tool-call-observer.md). `ToolCallRecord.tool`
+  is the tool's registered name: under MCP the mapped or prefixed name, and
+  for direct calls the mapped name when `tool_names` is set, else the bare
+  method name.
 - **tools** — the agent-facing tool layer: thin verbs over a
   `TransportClient`, carrying no judgment. The description a host shows
   the agent for each tool comes from `descriptions()` (below), built from
@@ -1039,7 +1083,7 @@ planned piece.
   may show it alone (see
   [ADR 0025](docs/adr/0025-prompt-layer-sections-and-slots.md) decision
   11). `MemoryTools(client, identity, policy, *, source, product=None,
-  on_call=None)` is one session: a resolved `Identity`, the adopter's `ScopePolicy`, the
+  on_call=None, tool_names=None)` is one session: a resolved `Identity`, the adopter's `ScopePolicy`, the
   client, the calling surface's name, stamped as `source` on every write
   and not settable by the agent, and optionally the product the memory
   serves. Constructor arguments are adopter-side, checked in argument
@@ -1049,10 +1093,13 @@ planned piece.
   empty `source`, or a `product` that after `str.__str__` and `str.strip`
   is empty, spans more than one line (any `str.splitlines` boundary), or
   is not UTF-8 encodable, raises `ValueError`; `on_call` is then checked
-  with `check_observer`. All six are read-only properties.
+  with `check_observer`, and `tool_names` is resolved with
+  `resolve_tool_names` (its errors). All seven are read-only properties;
+  `tool_names` is the resolved mapping.
   `bind_tools(client, resolver, credentials, policy, *, source,
-  product=None, on_call=None)` is the only function in the layer that takes
-  credentials: it checks `on_call` first, then `check_resolver(resolver)`
+  product=None, on_call=None, tool_names=None)` is the only function in the
+  layer that takes credentials: it checks `on_call` first, then resolves
+  `tool_names`, then `check_resolver(resolver)`
   (a detectably async `resolve` raises `TypeError`), passes the credentials
   to `resolve_identity`, and returns a `MemoryTools`, retaining nothing; a
   resolution failure is the permanent `ResolverFailureError`, raised before
@@ -1063,9 +1110,11 @@ planned piece.
   decorator that keeps docstrings and signatures) delivers one
   `ToolCallRecord` per call through `notify_observer` (logger
   `wenchang.tools`), on the calling thread, before returning the tool's
-  value or re-raising its exception object. The record has the bare tool
-  name, every parameter by name with defaults filled, `render_result(value)`
-  or `render_error(exc)` (a `render_result` failure is recorded as
+  value or re-raising its exception object. The record has the tool's
+  mapped name (the bare tool name without `tool_names`), every parameter by
+  name with defaults filled, `render_result(value)`
+  or `render_error(exc, tool_names=...)` with the session's mapping (a
+  `render_result` failure is recorded as
   `render_error` of it, and the caller still gets the raw value),
   `request_id=None`, and `duration_s` covering the tool method only. The
   observer is never called inside an `except` block, so it sees no active
@@ -1080,9 +1129,12 @@ planned piece.
   `descriptions()` returns a fresh read-only mapping from the same names,
   in the same order, to each tool's description, and a host registers each
   tool with `descriptions()[name]` rather than `__doc__`. The module-level
-  `tool_descriptions(product=None)` renders the same mapping without a
-  session, for a host that registers tools at startup, and `descriptions()`
-  delegates to it; a tool whose docstring is missing (as under
+  `tool_descriptions(product=None, *, tool_names=None)` renders the same
+  mapping without a session, for a host that registers tools at startup, and
+  `descriptions()` delegates to it with the session's mapping; keys stay the
+  default names, and each description's tool-name references are rendered
+  through `tool_names` (the docstrings stay the default text, which is the
+  template); a tool whose docstring is missing (as under
   `python -OO`) gets `""`. With `product`
   `None` a description is the `inspect.cleandoc`'d docstring. With a
   product, only the first line changes: it comes from a fixed per-tool
@@ -1092,7 +1144,8 @@ planned piece.
   `write_file`, `replace_fact`, `delete_file`) also change the docstring's
   "a" before the product to "one" so no article precedes the product, e.g.
   "Delete one Mixpanel memory file."; the remaining lines are the
-  docstring's. No tool method takes `product`, and the docstrings are
+  docstring's. The template's first line is rendered through the mapping
+  before the product is inserted, so the product is never rewritten. No tool method takes `product`, and the docstrings are
   static (see [ADR 0026](docs/adr/0026-product-identity.md)).
   Tools are scope-relative: `read_file(scope, area, name)`,
   `write_file(scope, area, name, content, description, aliases,
@@ -1208,7 +1261,12 @@ planned piece.
   that are not iterable render as empty lists. A `capped` row whose
   `prefix` is not a `str` or whose `omitted` is not an `int` is skipped,
   and a naive `datetime` `last_updated` is dropped. `render_error` accepts any
-  `Exception` and never raises. A
+  `Exception` and never raises, except that an invalid `tool_names` raises
+  (it is resolved first, outside any guard). `render_error(exc, *,
+  tool_names=None)` leaves the payload as below unless some tool is renamed;
+  then a `WenchangError`'s `message` is `exc.render_message(tool_names=...)`
+  (an exact `str`), falling back to the plain message if that raises or
+  returns a non-`str`. A
   `WenchangError` renders `error` (type name), `category`, `message`, and
   each non-`None` attribute from a fixed list (`content`,
   `version`, `size`, `limit`, `match_count`, `reason`, `scope`,
@@ -1231,19 +1289,22 @@ planned piece.
   it on a host server is a host adapter's job, done for MCP by `mcp`
   below. It imports from `wenchang`
   only `core`, `errors`, `file_format`, `identity`, `observer`, `paths`,
-  `scope`, `transport`, and `version_token`, and none of `core`, `scope`,
+  `scope`, `tool_names`, `transport`, and `version_token`, and none of `core`, `scope`,
   `identity`, or `transport` imports it. See
   [ADR 0022](docs/adr/0022-tool-layer.md),
   [ADR 0026](docs/adr/0026-product-identity.md),
-  [ADR 0043](docs/adr/0043-shared-tool-call-observer.md), and
-  [ADR 0051](docs/adr/0051-content-free-write-results.md).
+  [ADR 0043](docs/adr/0043-shared-tool-call-observer.md),
+  [ADR 0051](docs/adr/0051-content-free-write-results.md), and
+  [ADR 0053](docs/adr/0053-tool-name-mapping.md).
 - **schemas** — JSON Schemas (draft 2020-12) for the tools, for adopters
   building their own tool definitions (`wenchang.schemas`). Its public
   names are `ToolSchema`, `tool_schemas`, and `error_schema`.
   `ToolSchema(name, description, input, output, error)` is a frozen
-  dataclass of plain `dict`s. `tool_schemas(product=None)` returns a
-  read-only mapping in `TOOL_NAMES` order, with `description` equal to
-  `tool_descriptions(product)[name]`; `error_schema()` returns the
+  dataclass of plain `dict`s. `tool_schemas(product=None, *,
+  tool_names=None)` returns a read-only mapping keyed by default name in
+  `TOOL_NAMES` order, with `ToolSchema.name` the tool's mapped name and
+  `description` equal to
+  `tool_descriptions(product, tool_names=tool_names)[name]`; `error_schema()` returns the
   `render_error` payload schema, which every `ToolSchema.error` equals.
   Every call returns fresh objects, and every object schema is closed.
   `input` is derived from the `MemoryTools` method signature (unwrapped
@@ -1262,7 +1323,7 @@ planned piece.
   client returns with the wrong type. The error schema covers wenchang's
   own error classes; an adopter's `WenchangError` subclass validates only
   if it reuses these attribute names, types, and `reason` values. It adds
-  no runtime dependency, imports `tools`, `core`, and `errors`, and
+  no runtime dependency, imports `tools`, `tool_names`, `core`, and `errors`, and
   nothing imports it. A committed snapshot and validation of real renders
   guard it against drift. See
   [ADR 0042](docs/adr/0042-exported-tool-schemas.md) and
@@ -1271,7 +1332,7 @@ planned piece.
   (`wenchang.prompts`) that turns library-owned section text plus four
   adopter-supplied text slots into one markdown prompt. Its public names
   (`__all__`) are `PromptSlots`, `SECTION_ORDER`, and
-  `build_memory_prompt(slots, /) -> str`; nothing is added to the top-level
+  `build_memory_prompt(slots, /, *, tool_names=None) -> str`; nothing is added to the top-level
   `wenchang` package. Each generic section is its own module holding
   `Final[str]` constants: `overview`, `applying_memory`, `remembering`,
   `privacy`, `filing`, `write_mechanics`, `curated_content`, and
@@ -1314,7 +1375,11 @@ planned piece.
   is `PRINCIPLE`, a blank line, and the slot text; when
   `systems_of_record` is `None` the whole section is omitted, so the agent
   never sees the principle without a list. Section bodies are read from
-  their modules at call time. The function is pure: no I/O.
+  their modules at call time. The function is pure: no I/O. With
+  `tool_names` (default names to registered names), only library-owned text
+  is rendered through it, via `render_tool_names`: `overview.BODY`, the
+  systems-of-record `PRINCIPLE`, and each generic section `BODY`. Slot
+  text is inserted as is, and the `BODY` constants stay the default text.
   Vocabulary contract: generic sections speak of scope shape only as
   "shared scope", "private scope", and "the `system/` area", so an
   adopter's `scope_guidance` must say which of its scopes are shared and
@@ -1330,14 +1395,16 @@ planned piece.
   and parameter name it mentions against `tools` at test time. Scope
   priority is not prompt text: it is `MemoryStore(scope_priority=...)`,
   which orders only the capped startup index and defaults to one flat tier.
-  `prompts` imports nothing from `wenchang` outside its own package.
+  `prompts` imports nothing from `wenchang` outside its own package except
+  `wenchang.tool_names` (an `ast` guard test pins that allowance).
   `wenchang.prompts.tool_guidance` is a prompts-layer module that is not a
   section and not in `SECTION_ORDER` or `__all__` (import the module). It
   holds `WRITE_PREAMBLE`, `GET_MEMORY_INDEX_CALL_FIRST`,
   `GET_MEMORY_INDEX_GENERIC`, `PREAMBLE_TOOLS` (`get_memory_index`,
   `write_file`, `append_line`, `replace_fact`), and
-  `tool_preambles(slots)`, a read-only mapping from those names to short
-  behavioral text that the MCP adapter prefixes to tool descriptions. The
+  `tool_preambles(slots, *, tool_names=None)`, a read-only mapping from those
+  default names to short
+  behavioral text (rendered through `tool_names`; `slots.purpose` is not) that the MCP adapter prefixes to tool descriptions. The
   index preamble is `slots.purpose` plus the call-first sentence (the
   generic sentence when `slots` is `None`); the write preamble is shared and
   reads no slot, so it holds no adopter text. See
@@ -1365,30 +1432,48 @@ planned piece.
   it or `mcp`.
   - **`register_memory_tools(server, *, prompt, client, resolver, policy,
     credentials_from_context, source, product=None, slots=None,
-    tool_prefix=None, on_call=None)`** adds the seven tools and the prompt
+    tool_prefix=None, tool_names=None, on_call=None)`** adds the seven tools
+    and the prompt
     resource `wenchang://memory-prompt` (`text/markdown`) to an adopter's
     `MCPServer`. `slots` (a `PromptSlots` or `None`) only shapes the served
     tool descriptions (below); a non-`PromptSlots` value raises `TypeError`.
-  - **`build_server(*, slots, ..., name="wenchang")`** constructs an
-    `MCPServer` whose `instructions` are `memory_instructions(slots)` (the
-    assembled prompt, built once) and registers onto it, passing `slots`
+  - **`build_server(*, slots, ..., tool_prefix=None, tool_names=None,
+    name="wenchang")`** constructs an
+    `MCPServer` whose `instructions` are `memory_instructions(slots,
+    tool_names=...)` (the assembled prompt, built once, with the effective
+    names when either option is set) and registers onto it, passing `slots`
     through. The server runs over stdio with `server.run("stdio")`.
+    `memory_instructions(slots, *, tool_names=None)` is
+    `build_memory_prompt(slots, tool_names=tool_names)`.
   - **Tool registration.** Each tool is a docstring-less wrapper whose
     parameters mirror the `MemoryTools` method, plus an injected
-    keyword-only `ctx`. It is registered with an explicit name, prefixed
-    `f"{tool_prefix}_{name}"` when set, and with
-    `description=mcp_tool_descriptions(slots, product)[name]`.
+    keyword-only `ctx`. It is registered with an explicit name taken from
+    the effective mapping, and with
+    `description=mcp_tool_descriptions(slots, product,
+    tool_names=effective)[name]`. The effective mapping is `tool_names`
+    resolved, or `prefixed_tool_names(tool_prefix)` (so `tool_prefix` is
+    shorthand for a uniform mapping and now rewrites description, prompt,
+    and error text too), or the defaults. Passing both raises `ValueError`
+    ("pass tool_names or tool_prefix, not both"); `tool_prefix` keeps its
+    `TypeError` and `TOOL_PREFIX_RULE` `ValueError`. Each call binds
+    `MemoryTools` with the effective mapping and renders errors with it, so
+    the `on_call` record's `tool` is the registered name.
+    `register_memory_tools` logs one `WARNING` on `wenchang.mcp` if `prompt`
+    contains, as a whole identifier, the default name of a tool registered
+    under another name, naming the tools and pointing at
+    `memory_instructions(slots, tool_names=...)`; it does not fail.
   - **Served descriptions.** `mcp_tool_descriptions(slots=None,
-    product=None)` returns a read-only mapping in `TOOL_NAMES` order. For
+    product=None, *, tool_names=None)` returns a read-only mapping keyed by
+    default name in `TOOL_NAMES` order, rendered with `tool_names`. For
     `get_memory_index`, `write_file`, `append_line`, and `replace_fact` the
     text is the `tool_guidance` preamble, a blank line, then
-    `tool_descriptions(product)[name]` verbatim; `read_file`, `list_prefix`,
-    and `delete_file` equal `tool_descriptions(product)[name]`. This exists
+    `tool_descriptions(product, tool_names=...)[name]` verbatim; `read_file`,
+    `list_prefix`, and `delete_file` equal that description. This exists
     because some clients drop `instructions` and others truncate
     descriptions. `tool_descriptions` and `MemoryTools.descriptions()` do
     not include the preambles. `MAX_TOOL_DESCRIPTION_CHARS = 2000` caps each
-    served description; registration raises `ValueError` naming the tool,
-    its length, and the limit.
+    served description, measured on the rendered text; registration raises
+    `ValueError` naming the tool (by default name), its length, and the limit.
   - **Index result.** A successful `get_memory_index` call returns two
     `TextContent` blocks: the JSON payload, then the `prompt` passed to
     `register_memory_tools`. `structured_content` and the `on_call` payload
@@ -1422,7 +1507,8 @@ planned piece.
     including credential and resolver failures (see
     [ADR 0043](docs/adr/0043-shared-tool-call-observer.md)).
   - **Startup checks.** Every argument, the prefix rule (1 to 64 of
-    `[A-Za-z0-9_-]`, letter or digit at both ends), non-blank descriptions
+    `[A-Za-z0-9_-]`, letter or digit at both ends), the `tool_names`
+    checks (see **tool_names**), non-blank descriptions
     (which fail under `python -OO`), served descriptions over
     `MAX_TOOL_DESCRIPTION_CHARS`, and name or URI collisions with what
     the server already has are all checked before anything is registered.
@@ -1508,7 +1594,9 @@ agent-facing layer: it registers `tools` on an MCP server, serves the text
 `__version__`), `identity`, `scope`, `transport`, `errors`, `version_token`,
 and `core` types for its signatures; nothing depends on it. `observer` is
 dependency-free and omitted; `tools` and `mcp` both deliver tool-call
-records through it. `schemas` is omitted too: it sits above `tools`, reads
+records through it. `tool_names` is dependency-free and omitted too:
+`errors`, `tools`, `prompts`, `schemas`, and `mcp` import it, and it
+imports nothing from `wenchang`. `schemas` is omitted too: it sits above `tools`, reads
 the `MemoryTools` signatures and `core` result types, and is off the
 request path; nothing depends on it.
 

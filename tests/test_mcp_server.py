@@ -715,9 +715,9 @@ def test_prompt_is_built_once(monkeypatch: pytest.MonkeyPatch) -> None:
     """
     calls: list[object] = []
 
-    def counting(slots: Any) -> str:
+    def counting(slots: Any, *, tool_names: Mapping[str, str] | None = None) -> str:
         calls.append(slots)
-        return build_memory_prompt(slots)
+        return build_memory_prompt(slots, tool_names=tool_names)
 
     monkeypatch.setattr(wmcp, "build_memory_prompt", counting)
     server = _server()

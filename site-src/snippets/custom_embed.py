@@ -8,6 +8,7 @@ from wenchang.mcp import ToolCallRecord, memory_instructions, register_memory_to
 from wenchang.prompts import PromptSlots
 from wenchang.scope import ScopePolicy
 from wenchang.storage.memory import InMemoryStorage
+from wenchang.tool_names import prefixed_tool_names
 from wenchang.transport import InProcessClient
 
 log = logging.getLogger("inkwell.calls")
@@ -33,7 +34,7 @@ def on_call(record: ToolCallRecord) -> None:
     log.info("%s error=%s %.3fs", record.tool, record.is_error, record.duration_s)
 
 
-prompt = memory_instructions(slots)
+prompt = memory_instructions(slots, tool_names=prefixed_tool_names("inkwell"))
 
 # Your existing server, with your own tools and middleware.
 server = MCPServer("hanlin-tools", instructions=prompt)

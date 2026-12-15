@@ -73,12 +73,16 @@ def _transport(cap: int | None = 500) -> InProcessClient:
     return InProcessClient(MemoryStore(InMemoryStorage(), max_files_per_entity=cap))
 
 
+def _no_credentials(ctx: object) -> None:
+    return None
+
+
 def _kwargs(*, cap: int | None = 500, **overrides: object) -> dict[str, Any]:
     kwargs: dict[str, Any] = {
         "client": _transport(cap),
         "resolver": SandboxResolver(IDENTITY),
         "policy": ScopePolicy({}),
-        "credentials_from_context": lambda ctx: None,
+        "credentials_from_context": _no_credentials,
         "source": "mcp-tool-names",
         "slots": REFERENCE_SLOTS,
         "product": PRODUCT,
@@ -87,8 +91,8 @@ def _kwargs(*, cap: int | None = 500, **overrides: object) -> dict[str, Any]:
     return kwargs
 
 
-def _server(**overrides: object) -> MCPServer:
-    return build_server(**_kwargs(**overrides))
+def _server(*, cap: int | None = 500, **overrides: object) -> MCPServer:
+    return build_server(**_kwargs(cap=cap, **overrides))
 
 
 def _adopter_server(instructions: str | None = None) -> MCPServer:

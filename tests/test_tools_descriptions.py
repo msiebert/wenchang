@@ -592,7 +592,9 @@ def test_descriptions_delegates_to_tool_descriptions(monkeypatch: pytest.MonkeyP
     sentinel: Mapping[str, str] = types.MappingProxyType({"x": "y"})
     calls: list[str | None] = []
 
-    def stub(product: str | None = None) -> Mapping[str, str]:
+    def stub(
+        product: str | None = None, *, tool_names: Mapping[str, str] | None = None
+    ) -> Mapping[str, str]:
         calls.append(product)
         return sentinel
 

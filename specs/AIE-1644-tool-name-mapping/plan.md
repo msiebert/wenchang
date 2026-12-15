@@ -32,19 +32,27 @@ reasons in the issue.
 
 ```python
 TOOL_NAMES: Final[tuple[str, ...]] = (
-    "get_memory_index", "read_file", "list_prefix", "write_file",
-    "append_line", "replace_fact", "delete_file",
+    "get_memory_index",
+    "read_file",
+    "list_prefix",
+    "write_file",
+    "append_line",
+    "replace_fact",
+    "delete_file",
 )
 TOOL_NAME_RULE: Final[str] = (
     "names must be 1-64 characters of A-Z, a-z, 0-9, '_' or '-', "
     "starting and ending with a letter or digit"
 )
 
+
 def resolve_tool_names(tool_names: Mapping[str, str] | None) -> Mapping[str, str]:
     """Every tool's name by default name, in TOOL_NAMES order; read-only."""
 
+
 def render_tool_names(text: str, tool_names: Mapping[str, str] | None = None) -> str:
     """text with each whole-identifier default tool name replaced by its mapped name."""
+
 
 __all__ = ["TOOL_NAMES", "TOOL_NAME_RULE", "render_tool_names", "resolve_tool_names"]
 ```

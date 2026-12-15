@@ -341,22 +341,27 @@ def _in_wenchang(module: str) -> bool:
     return module == "wenchang" or module.startswith("wenchang.")
 
 
+def _allowed(module: str) -> bool:
+    return _in_prompts(module) or module == "wenchang.tool_names"
+
+
 @pytest.mark.parametrize("file", PROMPT_FILES, ids=[f.name for f in PROMPT_FILES])
 def test_prompts_import_only_prompts_from_wenchang(file: Path) -> None:
-    """AIE-1055, US5.9: modules under wenchang.prompts import from wenchang only
-    wenchang.prompts submodules."""
+    """AIE-1055, US5.9; AIE-1644: modules under wenchang.prompts import from
+    wenchang only wenchang.prompts submodules and the dependency-free
+    wenchang.tool_names."""
     tree = ast.parse(file.read_text(encoding="utf-8"))
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
             for alias in node.names:
                 if _in_wenchang(alias.name):
-                    assert _in_prompts(alias.name), alias.name
+                    assert _allowed(alias.name), alias.name
         elif isinstance(node, ast.ImportFrom):
             module = _resolved_import(node)
             if module == "wenchang":
-                assert all(alias.name == "prompts" for alias in node.names), module
+                assert all(alias.name in {"prompts", "tool_names"} for alias in node.names), module
             elif _in_wenchang(module):
-                assert _in_prompts(module), module
+                assert _allowed(module), module
 
 
 def test_prompt_files_include_package_modules() -> None:

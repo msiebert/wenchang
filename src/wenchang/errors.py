@@ -1,9 +1,11 @@
 """Error taxonomy: three categories of failure, each with fixed next-action guidance."""
 
+from collections.abc import Mapping
 from enum import StrEnum
 from typing import ClassVar, cast
 
 from wenchang.paths import parse_path
+from wenchang.tool_names import render_tool_names, resolve_tool_names
 from wenchang.version_token import VersionToken
 
 
@@ -51,8 +53,26 @@ class WenchangError(Exception):
 
     @property
     def message(self) -> str:
-        sentence = _sentence(self.detail)
-        guidance = type(self).guidance
+        return self._compose(self.detail, type(self).guidance)
+
+    def render_message(self, *, tool_names: Mapping[str, str] | None = None) -> str:
+        """`message` with the library's fixed text naming tools by their mapped names.
+
+        Only the class guidance and fixed advice are rendered; `detail` carries
+        locations and argument values and is never rewritten.
+        """
+        resolved = resolve_tool_names(tool_names)
+        return self._compose(
+            self._render_detail(resolved), render_tool_names(type(self).guidance, resolved)
+        )
+
+    def _render_detail(self, tool_names: Mapping[str, str]) -> str:
+        """`detail` with any fixed text it holds rendered; the base holds none."""
+        return self.detail
+
+    @staticmethod
+    def _compose(detail: str, guidance: str) -> str:
+        sentence = _sentence(detail)
         return f"{sentence} {guidance}" if sentence else guidance
 
     def __str__(self) -> str:
@@ -131,7 +151,8 @@ class FileQuotaExceededError(RecoverableError):
             raise ValueError("limit must be positive")
         self.path = path
         self.limit = limit
-        advice = (
+        # The advice names tools by default name; render_message renders it.
+        self._advice = (
             f"is at its limit of {limit} files (system/ files not counted). "
             "Add this content to an existing file instead (append_line, replace_fact, "
             "or write_file with that file's version), or merge related files into one "
@@ -139,11 +160,18 @@ class FileQuotaExceededError(RecoverableError):
         )
         loc = _location(path)
         if loc is None:
-            detail = f"Cannot create a new file: memory for this entity {advice}"
+            self._lead = "Cannot create a new file: memory for this entity "
         else:
             scope = parse_path(path).scope
-            detail = f"Cannot create a new file at {loc}: memory in scope {scope} {advice}"
-        super().__init__(detail)
+            self._lead = f"Cannot create a new file at {loc}: memory in scope {scope} "
+        super().__init__(self._lead + self._advice)
+
+    def _render_detail(self, tool_names: Mapping[str, str]) -> str:
+        lead = cast(str | None, getattr(self, "_lead", None))
+        advice = cast(str | None, getattr(self, "_advice", None))
+        if lead is None or advice is None:
+            return self.detail
+        return lead + render_tool_names(advice, tool_names)
 
 
 class ReplaceFactMatchError(RecoverableError):

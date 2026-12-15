@@ -19,11 +19,12 @@ Every argument is keyword-only. `build_server` checks them all before it creates
 | `credentials_from_context` | yes | A plain (non-async) function that takes the MCP request `Context` and returns the raw credentials your resolver verifies. See [Credentials](#credentials). |
 | `source` | yes | The surface name added to each written file's `sources` metadata. Non-empty. |
 | `product` | no | Your product's name, put in the first line of each tool description. One non-empty line. |
-| `tool_prefix` | no | Registers each tool as `{tool_prefix}_{name}`. 1 to 64 letters, digits, `_` or `-`, starting and ending with a letter or digit. |
+| `tool_prefix` | no | Registers each tool as `{tool_prefix}_{name}`; shorthand for `tool_names=prefixed_tool_names(tool_prefix)`. The prompt, descriptions, and error messages name the prefixed tools. 1 to 64 letters, digits, `_` or `-`, starting and ending with a letter or digit. |
+| `tool_names` | no | A mapping from default tool name to the name to register, such as `{"read_file": "memory_read_file"}`. Unmapped tools keep their names. Names follow the same rule as `tool_prefix`, and two tools cannot share one. The prompt, tool descriptions, and error messages use the mapped names. Passing both `tool_prefix` and `tool_names` raises `ValueError`. |
 | `on_call` | no | A plain function called with a `ToolCallRecord` after every tool call. See [Observing calls](#on-call). |
 | `name` | no | The server name. Default `"wenchang"`. |
 
-The server's version is the installed wenchang version. [Names on the tools](prompts.md#naming) has more on `product`, `tool_prefix`, and `source`.
+The server's version is the installed wenchang version. [Names on the tools](prompts.md#naming) has more on `product`, `tool_prefix`, `tool_names`, and `source`.
 
 ## Where the guidance goes
 
@@ -33,7 +34,7 @@ Some clients, including Claude Desktop and claude.ai, ignore the server's `instr
 - The descriptions of `write_file`, `append_line`, and `replace_fact` start with a short preamble: scope by the index's Scopes rules, label lines `[stated]`, `[observed]`, or `[inferred]`, never write a new `[system]` line, save facts as they arise, write quietly, and never store financial account numbers, health diagnoses, or anything indicating a minor.
 - A successful `get_memory_index` call returns the full memory prompt as a second text content block.
 
-`instructions` and the `wenchang://memory-prompt` resource are unchanged. `wenchang.mcp.mcp_tool_descriptions(slots=None, product=None)` returns the descriptions the server registers. Startup raises `ValueError` if one exceeds `MAX_TOOL_DESCRIPTION_CHARS` (2000), which only a very long `purpose` can cause. The core `tool_descriptions()` and `MemoryTools.descriptions()` are unchanged, since a non-MCP integrator owns its system prompt.
+`instructions` and the `wenchang://memory-prompt` resource are unchanged. `wenchang.mcp.mcp_tool_descriptions(slots=None, product=None, *, tool_names=None)` returns the descriptions the server registers. Startup raises `ValueError` if one exceeds `MAX_TOOL_DESCRIPTION_CHARS` (2000), measured on the text with your tool names; a very long `purpose` or long tool names can cause it. The core `tool_descriptions()` and `MemoryTools.descriptions()` are unchanged, since a non-MCP integrator owns its system prompt.
 
 Two things help the agent find and use the tools. Keep `purpose` short and specific, because tool search matches on it. Give the connector a short, descriptive display name so the model recognizes when it applies.
 
@@ -50,7 +51,7 @@ Every tool call runs `credentials_from_context(ctx)`, passes the result to your 
 
 `on_call` receives a `wenchang.observer.ToolCallRecord` after every tool call (`wenchang.mcp` re-exports it). On this path:
 
-- `tool` is the registered name, prefix included.
+- `tool` is the registered name, prefix or mapping included.
 - `request_id` is the MCP request's ID, for correlating records that arrive in completion order.
 - `duration_s` covers reading credentials, binding, the tool, and rendering.
 - It runs on worker threads, so it must be thread-safe and fast.

@@ -5,7 +5,10 @@ ScopePolicy, a TransportClient, the surface name stamped on writes, and
 optionally the product named in each tool description. Its public methods
 are the tools; descriptions() gives the descriptions a host shows the
 agent: the docstrings, with the product in each first line when set.
-tool_descriptions(product) gives the same text without a session. Tools
+tool_descriptions(product) gives the same text without a session. An
+optional tool_names mapping renders every tool-name reference in the
+descriptions, error messages, and observer records with the names the host
+registered. Tools
 take a scope, area, and name and build the path under the caller's own
 entity in that scope. Mutating tools check the write against the identity
 and policy, then call the client. render_result and render_error produce
@@ -32,6 +35,7 @@ from wenchang.identity import Identity, IdentityResolver, check_resolver, resolv
 from wenchang.observer import ToolCallObserver, check_observer, notify_observer
 from wenchang.paths import build_path, build_prefix, is_valid_segment, parse_path
 from wenchang.scope import ScopePolicy, check_write
+from wenchang.tool_names import TOOL_NAMES, render_tool_names, resolve_tool_names
 from wenchang.transport import TransportClient
 from wenchang.version_token import VersionToken
 
@@ -49,16 +53,6 @@ _P = ParamSpec("_P")
 _R = TypeVar("_R")
 
 _log = logging.getLogger("wenchang.tools")
-
-TOOL_NAMES: Final[tuple[str, ...]] = (
-    "get_memory_index",
-    "read_file",
-    "list_prefix",
-    "write_file",
-    "append_line",
-    "replace_fact",
-    "delete_file",
-)
 
 # The only exception attributes render_error copies; never vars(exc).
 _ERROR_FIELDS: Final[tuple[str, ...]] = (
@@ -163,11 +157,11 @@ def _observed(
             failure = error if error is not None else render_failure
             is_error = failure is not None
             if failure is not None:
-                result = render_error(failure)
+                result = render_error(failure, tool_names=self.tool_names)
             notify_observer(
                 on_call,
                 _log,
-                tool=tool,
+                tool=self.tool_names[tool],
                 arguments=bound.arguments,
                 result=result,
                 is_error=is_error,
@@ -198,6 +192,7 @@ class MemoryTools:
         source: str,
         product: str | None = None,
         on_call: ToolCallObserver | None = None,
+        tool_names: Mapping[str, str] | None = None,
     ) -> None:
         if not isinstance(cast(object, client), TransportClient):
             raise TypeError("client must satisfy TransportClient")
@@ -212,6 +207,7 @@ class MemoryTools:
         if source == "":
             raise ValueError("source must be non-empty")
         check_observer(on_call)
+        self._tool_names = resolve_tool_names(tool_names)
         self._client = client
         self._identity = identity
         self._policy = policy
@@ -249,6 +245,11 @@ class MemoryTools:
         """The observer called after each tool call, or None."""
         return self._on_call
 
+    @property
+    def tool_names(self) -> Mapping[str, str]:
+        """Each tool's name by default name, as the host registers it."""
+        return self._tool_names
+
     def tools(self) -> Mapping[str, Callable[..., object]]:
         """The seven tools by name, in TOOL_NAMES order, as bound methods."""
         methods: dict[str, Callable[..., object]] = {
@@ -261,7 +262,7 @@ class MemoryTools:
 
         When a product is set, each first line names it.
         """
-        return tool_descriptions(self._product)
+        return tool_descriptions(self._product, tool_names=self._tool_names)
 
     @_observed
     def get_memory_index(self) -> MemoryIndex:
@@ -603,13 +604,18 @@ def _reraise_argument(argument: str, exc: ValueError) -> NoReturn:
     raise InvalidArgumentError(argument, _message(exc)) from exc
 
 
-def tool_descriptions(product: str | None = None) -> Mapping[str, str]:
-    """Each tool's description by name, in TOOL_NAMES order.
+def tool_descriptions(
+    product: str | None = None, *, tool_names: Mapping[str, str] | None = None
+) -> Mapping[str, str]:
+    """Each tool's description by default name, in TOOL_NAMES order.
 
-    With a product, each first line names it. A tool whose docstring is
-    missing, as under python -OO, has an empty description.
+    With a product, each first line names it. tool_names renders the
+    library's text with the adopter's tool names; the product is inserted
+    unchanged. A tool whose docstring is missing, as under python -OO, has an
+    empty description.
     """
     product = _product(product)
+    names = resolve_tool_names(tool_names)
     out: dict[str, str] = {}
     for name in TOOL_NAMES:
         raw = cast(str | None, getattr(MemoryTools, name).__doc__)
@@ -618,11 +624,11 @@ def tool_descriptions(product: str | None = None) -> Mapping[str, str]:
             continue
         doc = inspect.cleandoc(raw)
         if product is None:
-            out[name] = doc
+            out[name] = render_tool_names(doc, names)
         else:
             _, sep, rest = doc.partition("\n")
-            first = _FIRST_LINE_TEMPLATES[name].replace("{product}", product)
-            out[name] = first + sep + rest
+            first = render_tool_names(_FIRST_LINE_TEMPLATES[name], names)
+            out[name] = first.replace("{product}", product) + render_tool_names(sep + rest, names)
     return MappingProxyType(out)
 
 
@@ -635,12 +641,14 @@ def bind_tools(
     source: str,
     product: str | None = None,
     on_call: ToolCallObserver | None = None,
+    tool_names: Mapping[str, str] | None = None,
 ) -> MemoryTools:
     """Resolve the caller's identity and return the session's tools.
 
-    on_call and the resolver are checked before the resolver runs.
+    on_call, tool_names, and the resolver are checked before the resolver runs.
     """
     check_observer(on_call)
+    tool_names = resolve_tool_names(tool_names)
     check_resolver(resolver)
     return MemoryTools(
         client,
@@ -649,6 +657,7 @@ def bind_tools(
         source=source,
         product=product,
         on_call=on_call,
+        tool_names=tool_names,
     )
 
 
@@ -691,8 +700,16 @@ def render_result(
     raise TypeError(f"cannot render a {_type_name(kind)}")
 
 
-def render_error(exc: Exception) -> dict[str, object]:
-    """Render any tool failure as a JSON-safe dict, including its repair material."""
+def render_error(
+    exc: Exception, *, tool_names: Mapping[str, str] | None = None
+) -> dict[str, object]:
+    """Render any tool failure as a JSON-safe dict, including its repair material.
+
+    With tool_names, a WenchangError's message names tools by their mapped names.
+    """
+    # Resolved first, so an invalid mapping raises rather than render as an internal error.
+    names = resolve_tool_names(tool_names)
+    renamed = any(names[tool] != tool for tool in TOOL_NAMES)
     kind = type(exc)
     name = _type_name(kind)
     if issubclass(kind, MetadataFormatError | UnicodeDecodeError):
@@ -706,12 +723,33 @@ def render_error(exc: Exception) -> dict[str, object]:
     if not issubclass(kind, WenchangError):
         return internal
     try:
-        return _wenchang_error_fields(cast(WenchangError, exc), name)
+        return _wenchang_error_fields(cast(WenchangError, exc), name, names if renamed else None)
     except Exception:
         return internal
 
 
-def _wenchang_error_fields(error: WenchangError, name: str) -> dict[str, object]:
+def _rendered_message(error: WenchangError, names: Mapping[str, str] | None) -> str:
+    """The error's message, rendered with names if given; the plain message if that fails."""
+    if names is None:
+        return _message(error)
+    try:
+        rendered = cast(object, error.render_message(tool_names=names))
+        if issubclass(type(rendered), str):
+            return str.__str__(cast(str, rendered))
+        failure = "a non-str result"
+    except Exception as exc:
+        failure = _type_name(type(exc))
+    _log.warning(
+        "rendering %s with tool_names failed (%s); using the default message",
+        _type_name(type(error)),
+        failure,
+    )
+    return _message(error)
+
+
+def _wenchang_error_fields(
+    error: WenchangError, name: str, names: Mapping[str, str] | None
+) -> dict[str, object]:
     category = cast(object, getattr(error, "category", None))
     if not issubclass(type(category), ErrorCategory):
         raise TypeError("category is not an ErrorCategory")
@@ -721,7 +759,7 @@ def _wenchang_error_fields(error: WenchangError, name: str) -> dict[str, object]
     out: dict[str, object] = {
         "error": name,
         "category": category_value,
-        "message": _message(error),
+        "message": _rendered_message(error, names),
     }
     _add_location(error, out)
     for key in _ERROR_FIELDS:
