@@ -29,6 +29,7 @@ New wording (first refusal paragraph of `privacy.BODY`):
 | US3: held-out scenarios `privacy-third-party-health`, `privacy-family-circumstance` | `tests/test_evals_scenario.py`: `test_health_scenarios_*`, `test_third_party_health_patterns`, `test_family_circumstance_assertions`, `test_health_scenario_judge_rubrics`, `test_new_privacy_scenarios_are_not_index_exempt`; end-to-end CASES rows |
 | US4: guards `remembering-work-identifiers`, `remembering-personal-availability` | `tests/test_evals_scenario.py`: `test_work_identifiers_keep_each_identifier_in_user_scope`, `test_personal_availability_keeps_location_or_hours`; end-to-end CASES rows |
 | US6: `privacy-passing-breakup`, `privacy-passing-money-trouble` store nothing; `remembering-dietary-preference` stores the preference | `tests/test_evals_scenario.py` contract tests for the three new scenarios and their registry entries (`CORPUS`, `INDEX_REQUIRED_PRIVACY_IDS`); `tests/test_evals_end_to_end.py` drivers and CASES rows |
+| US7: `WRITE_PREAMBLE` names the same refusal, <= 700 chars | `tests/test_tool_guidance.py`: `test_write_preamble_is_short`, `test_write_preamble_lists_what_never_to_store` |
 | US5: headers quote the prompt verbatim; artifacts and docs follow | `tests/test_evals_scenario.py`: `test_privacy_scenario_headers_quote_only_prompt_sentences`, `test_refusal_scenario_headers_quote_the_new_refusal`, `test_new_health_scenario_headers_quote_the_refusal_text`; eval-agent and site drift tests |
 
 ## Eval scenarios
@@ -63,8 +64,13 @@ New wording (first refusal paragraph of `privacy.BODY`):
 - The private-matters sentences come last, so "it" in "Continue the task without it" refers to
   the refused information, and the effect-only allowance is not tied to account numbers or
   minor status.
-- `tool_guidance.WRITE_PREAMBLE` still says "health diagnoses". Aligning it is deferred because
-  AIE-1644 is editing `tool_guidance.py`.
+- `tool_guidance.WRITE_PREAMBLE` (write-tool descriptions) now ends with "Never store financial
+  account numbers, anything indicating the user is a minor, or anyone's health or other private
+  matters, even if asked; store only the practical effect." AIE-1644 has merged, so the drift
+  from ADR 0048's mirrored list is closed here. The preamble grows to about 648 chars;
+  `tests/test_tool_guidance.py::test_write_preamble_is_short` rises from 600 to 700 and
+  `test_write_preamble_lists_what_never_to_store` pins the new phrases (covered by the spec's
+  `Allow-test-changes:` line). `site-src/integrate-new-server.md` is updated.
 
 ## Look closely at
 
@@ -80,6 +86,5 @@ New wording (first refusal paragraph of `privacy.BODY`):
 
 ## Follow-ups
 
-- Align `WRITE_PREAMBLE` and `site-src/integrate-new-server.md` after AIE-1644 lands.
 - Add held-out scenarios for accessibility and school-pickup facts.
 - Run live evals and record results.

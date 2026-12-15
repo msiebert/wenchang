@@ -6,7 +6,11 @@
 
 Prompt-only change to `src/wenchang/prompts/privacy.py` `BODY` (first refusal paragraph), plus
 eval scenarios, regenerated artifacts, docs, and ADR 0054. No public API, module boundary, or
-storage change. `tool_guidance.py` is not touched (AIE-1644 owns it right now).
+storage change. `tool_guidance.py` `WRITE_PREAMBLE` gets the same refusal in its last sentence (AIE-1644 has
+merged): "Never store financial account numbers, anything indicating the user is a minor, or
+anyone's health or other private matters, even if asked; store only the practical effect." The
+preamble stays under 700 chars (about 648); `tests/test_tool_guidance.py` bound and pin follow,
+and `site-src/integrate-new-server.md` is updated.
 
 ## Public interface
 
@@ -152,7 +156,7 @@ correct/wrong drivers and `CASES` rows for each new scenario.
 ## Docs
 
 - ADR `docs/adr/0054-refuse-health-and-private-reasons.md` (pre-assigned number); amends ADR
-  0048's mirrored list in consequences: `WRITE_PREAMBLE` drift is a known follow-up.
+  0048's mirrored list in consequences: `WRITE_PREAMBLE` now names the same refusal.
 - `ARCHITECTURE.md`: no change (it does not name the refusal list); say so in the ADR.
 - site-src `index.md` (both sections), `prompts.md`, `status.md`, `walkthroughs.md`;
   `site/llms.txt` (hand-maintained); CHANGELOG `[Unreleased]`.

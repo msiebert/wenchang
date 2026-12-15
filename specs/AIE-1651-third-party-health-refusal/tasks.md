@@ -11,4 +11,8 @@
 - [ ] T10 (follow-up) (general-purpose) Update scenario headers that quoted the work-effect sentence to quote both new sentences; add the three new scenario YAMLs; rerun `uv run python -m evals render-agent`.
 - [ ] T11 (follow-up) (general-purpose) Update site-src pages, `site/llms.txt`, and CHANGELOG `[Unreleased]` for the broader wording; rerun `uv run scripts/build_site.py`.
 - [ ] T12 (follow-up) (doc-updater) ADR 0054, `review-spec.md`, `review-pr.md`.
+- [ ] T13 (follow-up, AIE-1644 merged) (test-writer) `tests/test_tool_guidance.py`: raise `test_write_preamble_is_short` bound from 600 to 700; `test_write_preamble_lists_what_never_to_store` pins the new phrases instead of "health diagnoses". Confirm failures.
+- [ ] T14 (follow-up) (implementer) `src/wenchang/prompts/tool_guidance.py` `WRITE_PREAMBLE` last sentence becomes the US7 sentence.
+- [ ] T15 (follow-up) (general-purpose) `site-src/integrate-new-server.md` describes the new preamble sentence; rerun `uv run scripts/build_site.py`.
+- [ ] T16 (follow-up) (doc-updater) ADR 0054, spec/plan/tasks/review notes.
 - [ ] T7 Adversarial code review + spec-reviewer; fix; `make check`; commit, push, PR.

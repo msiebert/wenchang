@@ -113,8 +113,11 @@ def test_write_preamble_is_shared_by_the_write_tools() -> None:
 
 
 def test_write_preamble_is_short() -> None:
-    """WRITE_PREAMBLE stays near its budget so the descriptions fit (AIE-1382, AC3)."""
-    assert 250 <= len(tg.WRITE_PREAMBLE) <= 600
+    """WRITE_PREAMBLE stays near its budget so the descriptions fit (AIE-1382, AC3).
+
+    AIE-1651 broadened the never-store clause, raising the upper bound to 700.
+    """
+    assert 250 <= len(tg.WRITE_PREAMBLE) <= 700
 
 
 def test_write_preamble_names_the_scope_rules_source() -> None:
@@ -182,14 +185,17 @@ def test_index_preambles_do_not_carry_the_quiet_clause() -> None:
 
 
 def test_write_preamble_lists_what_never_to_store() -> None:
-    """The write preamble forbids financial account numbers, health diagnoses,
-    and minor indicators (AIE-1382, AC1).
+    """The write preamble forbids financial account numbers, minor indicators,
+    and anyone's health or other private matters, keeping only the practical
+    effect (AIE-1382, AC1; AIE-1651).
     """
     text = _flat(tg.WRITE_PREAMBLE).lower()
 
     assert "financial account numbers" in text
-    assert "health diagnoses" in text
     assert "minor" in text
+    assert "anyone's health or other private matters" in text
+    assert "store only the practical effect" in text
+    assert "health diagnoses" not in text
 
 
 def test_write_preamble_holds_no_adopter_text() -> None:

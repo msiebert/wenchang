@@ -5,8 +5,8 @@ Date: 2026-12-14
 ## Status
 
 Accepted. Builds on [ADR 0025](0025-prompt-layer-sections-and-slots.md) (the
-prompt layer) and [ADR 0028](0028-behavioral-eval-harness.md) (evals). Notes a
-drift with `WRITE_PREAMBLE` from
+prompt layer) and [ADR 0028](0028-behavioral-eval-harness.md) (evals). Aligns
+`WRITE_PREAMBLE` from
 [ADR 0048](0048-guidance-in-tool-descriptions-and-index-result.md).
 
 ## Context
@@ -74,9 +74,15 @@ The first sentence and the second paragraph are unchanged.
 - The pinned phrase `health diagnoses` and the old work-effect sentence pins in
   `tests/test_prompts_privacy.py` are replaced, not weakened. The `privacy-*` scenario headers now quote the new
   wording, and a new test checks every quote against the reference prompt.
-- Known drift: `tool_guidance.WRITE_PREAMBLE` (the write-tool descriptions, ADR
-  0048) still lists "health diagnoses". Aligning it is a follow-up after
-  AIE-1644, which is editing that module.
+- `tool_guidance.WRITE_PREAMBLE` (the write-tool descriptions) now names the
+  same refusal, closing the gap left by ADR 0048's mirrored list. Its last
+  sentence is: "Never store financial account numbers, anything indicating the
+  user is a minor, or anyone's health or other private matters, even if asked;
+  store only the practical effect." It is rendered through tool-name mapping
+  like the rest of the preamble. The preamble grows to about 648 characters, so
+  `test_write_preamble_is_short` rises from 600 to 700, and
+  `test_write_preamble_lists_what_never_to_store` pins the new phrases instead
+  of "health diagnoses".
 - `ARCHITECTURE.md` needs no change. It does not name the refusal list.
 - Known risk: "health or medical information about anyone" may suppress useful
   functional facts, such as accessibility needs (using a screen reader) or

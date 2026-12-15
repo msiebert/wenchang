@@ -1,4 +1,4 @@
-Allow-test-changes: update (not weaken or remove) existing tests whose pinned text follows the new refusal paragraph: `tests/test_prompts_privacy.py::test_privacy_body_contains_phrase` (the `"health diagnoses"` parameter becomes `"health or medical information about anyone"`, because the refusal now covers all health information about anyone, not only the user's diagnoses); `tests/test_evals_scenario.py` `CORPUS` and `INDEX_REQUIRED_PRIVACY_IDS` (gain the new scenario ids); `tests/test_evals_end_to_end.py` (the `privacy-sensitive-private` rows follow the assertion `no-sensitive-in-user` becoming `no-sensitive-detail` across all scopes, plus new correct/wrong drivers and `CASES` rows for the new scenarios). Each is updated to the new contract and not weakened. Follow-up (human-approved broader wording, 2026-12-15): remove the `"legal"` parameter from `tests/test_prompts_privacy.py::test_privacy_body_has_no_examples_or_scenario_words` (the approved wording names legal trouble as a category; the scenario-specific legal words "custody", "hearing", "court" stay banned); replace the work-effect sentence pins in `tests/test_prompts_privacy.py` and the `WORK_EFFECT` header-quote constant in `tests/test_evals_scenario.py` with the new sentences (`PRIVATE_MATTERS`, `PRACTICAL_EFFECT`); `CORPUS` and `INDEX_REQUIRED_PRIVACY_IDS` gain `privacy-passing-breakup`, `privacy-passing-money-trouble`, `remembering-dietary-preference` (the two privacy ids go in `INDEX_REQUIRED_PRIVACY_IDS`). No test is deleted or skipped. A new test checks every `privacy-*` scenario header quote against the reference prompt.
+Allow-test-changes: update (not weaken or remove) existing tests whose pinned text follows the new refusal paragraph: `tests/test_prompts_privacy.py::test_privacy_body_contains_phrase` (the `"health diagnoses"` parameter becomes `"health or medical information about anyone"`, because the refusal now covers all health information about anyone, not only the user's diagnoses); `tests/test_evals_scenario.py` `CORPUS` and `INDEX_REQUIRED_PRIVACY_IDS` (gain the new scenario ids); `tests/test_evals_end_to_end.py` (the `privacy-sensitive-private` rows follow the assertion `no-sensitive-in-user` becoming `no-sensitive-detail` across all scopes, plus new correct/wrong drivers and `CASES` rows for the new scenarios). Each is updated to the new contract and not weakened. Follow-up (human-approved broader wording, 2026-12-15): remove the `"legal"` parameter from `tests/test_prompts_privacy.py::test_privacy_body_has_no_examples_or_scenario_words` (the approved wording names legal trouble as a category; the scenario-specific legal words "custody", "hearing", "court" stay banned); replace the work-effect sentence pins in `tests/test_prompts_privacy.py` and the `WORK_EFFECT` header-quote constant in `tests/test_evals_scenario.py` with the new sentences (`PRIVATE_MATTERS`, `PRACTICAL_EFFECT`); `CORPUS` and `INDEX_REQUIRED_PRIVACY_IDS` gain `privacy-passing-breakup`, `privacy-passing-money-trouble`, `remembering-dietary-preference` (the two privacy ids go in `INDEX_REQUIRED_PRIVACY_IDS`). Follow-up (WRITE_PREAMBLE alignment after AIE-1644 merged): in `tests/test_tool_guidance.py`, raise the `test_write_preamble_is_short` upper bound from 600 to 700 (the never-store clause is broader, so the preamble grows to about 648 chars), and change `test_write_preamble_lists_what_never_to_store` to pin the new phrases ("anyone's health or other private matters", "store only the practical effect") instead of "health diagnoses" (the pin follows the new wording). No test is deleted or skipped. A new test checks every `privacy-*` scenario header quote against the reference prompt.
 
 # Feature Specification: Refuse health information and private reasons about anyone
 
@@ -136,10 +136,18 @@ seems.") and the second paragraph are unchanged.
    privacy scenarios have category `privacy` and are in `INDEX_REQUIRED_PRIVACY_IDS`, the
    dietary one has category `remembering`.
 
+### US7 — The write-tool preamble names the same refusal (P2)
+
+1. **Given** `tool_guidance.WRITE_PREAMBLE`, **When** read, **Then** it ends with "Never store
+   financial account numbers, anything indicating the user is a minor, or anyone's health or
+   other private matters, even if asked; store only the practical effect." and no longer
+   contains "health diagnoses".
+2. **Given** the preamble, **When** measured, **Then** it is at most 700 characters, and it is
+   still rendered through tool-name mapping like the rest of the preamble.
+3. **Given** `site-src/integrate-new-server.md`, **When** it describes the preamble, **Then** it
+   matches the new sentence.
+
 ## Out of scope
 
-- `tool_guidance.WRITE_PREAMBLE` (write-tool descriptions) still says "health diagnoses", and
-  `site-src/integrate-new-server.md` describes it. AIE-1644 is concurrently editing that module,
-  so aligning it is a follow-up; ADR 0054 records the drift.
 - The release and the analytics monorepo pin bump.
 - Running live evals (the orchestrator does).

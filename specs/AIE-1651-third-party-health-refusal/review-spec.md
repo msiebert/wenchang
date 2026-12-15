@@ -37,18 +37,19 @@ practical effect, never the matter or the reason."
 | Practical-effect clause tied to the private-matters sentence | One "you may store its effect on work" after the whole list | Would license storing effects of minor status or account numbers |
 | Remove `"legal"` from the banned words in `test_privacy_body_has_no_examples_or_scenario_words` | Keep it banned and reword | The approved wording names legal trouble as a category; "custody", "hearing", "court" stay banned |
 | No "even if asked to share it" | Add it | Would contradict the drafted-text rule that shares detail on explicit request |
-| Leave `WRITE_PREAMBLE` ("health diagnoses") | Update it here | AIE-1644 is editing `tool_guidance.py`; follow-up, recorded in ADR 0054 |
+| Align `WRITE_PREAMBLE` last sentence: "Never store financial account numbers, anything indicating the user is a minor, or anyone's health or other private matters, even if asked; store only the practical effect." | Leave "health diagnoses" as a follow-up | AIE-1644 has merged, so the gap left by ADR 0048's mirrored list is closed here (US7); recorded in ADR 0054 |
 
 ## Files/modules to be touched
 
 - `src/wenchang/prompts/privacy.py`
-- `tests/test_prompts_privacy.py`, `tests/test_evals_scenario.py`, `tests/test_evals_end_to_end.py`
+- `src/wenchang/prompts/tool_guidance.py` (`WRITE_PREAMBLE`), `site-src/integrate-new-server.md`
+- `tests/test_prompts_privacy.py`, `tests/test_evals_scenario.py`, `tests/test_evals_end_to_end.py`, `tests/test_tool_guidance.py` (bound 600 to 700; pin follows new wording)
 - `evals/scenarios/` (1 adjusted, 7 new, 4 header rewrites; headers quoting the old work-effect sentence now quote the two new sentences), `.claude/agents/wenchang-eval.md` (regenerated)
 - `site-src/`, `site/` (regenerated), `site/llms.txt`, `CHANGELOG.md`, `docs/adr/0054-*.md`
 
 ## Open questions / assumptions
 
-- Write-tool descriptions keep "health diagnoses" until a follow-up after AIE-1644 lands (human call).
+- None open. AIE-1644 merged, so the write-tool preamble is aligned in this PR.
 
 ## Risks
 
@@ -57,5 +58,5 @@ practical effect, never the matter or the reason."
   `remembering-dietary-preference`) watch it live.
 - The broader "other private matters ... and things like them" is open-ended and may be
   over-applied; the open-endedness is the human's approved choice.
-- Write-tool preamble's narrower list may still nudge toward storing third-party health detail.
+- The preamble grows to about 648 chars (bound raised to 700), so tool descriptions get slightly longer.
 - Live eval results are pending.
